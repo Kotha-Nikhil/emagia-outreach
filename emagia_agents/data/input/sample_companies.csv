@@ -1,0 +1,22 @@
+name,domain,industry,employee_count,revenue_usd,city,state,country
+Walmart,walmart.com,Retail,2300000,611289000000,Bentonville,AR,United States
+Target Corporation,target.com,Retail,440000,109120000000,Minneapolis,MN,United States
+Best Buy,bestbuy.com,Retail,90000,46298000000,Richfield,MN,United States
+Costco,costco.com,Retail,304000,242290000000,Issaquah,WA,United States
+Home Depot,homedepot.com,Retail,475000,157403000000,Atlanta,GA,United States
+Nike,nike.com,Consumer Goods,79000,51217000000,Beaverton,OR,United States
+PepsiCo,pepsico.com,Consumer Goods,315000,86392000000,Purchase,NY,United States
+Procter & Gamble,pg.com,Consumer Goods,106000,82006000000,Cincinnati,OH,United States
+Colgate-Palmolive,colgatepalmolive.com,Consumer Goods,33800,19456000000,New York,NY,United States
+General Mills,generalmills.com,Consumer Goods,32500,19857000000,Minneapolis,MN,United States
+Kellogg,kelloggs.com,Consumer Goods,30000,15315000000,Battle Creek,MI,United States
+Kraft Heinz,kraftheinzcompany.com,Consumer Goods,36000,26185000000,Pittsburgh,PA,United States
+Mondelez International,mondelezinternational.com,Consumer Goods,91000,35181000000,Chicago,IL,United States
+Sysco,sysco.com,Distribution,72000,68636000000,Houston,TX,United States
+US Foods,usfoods.com,Distribution,30000,35627000000,Rosemont,IL,United States
+McKesson,mckesson.com,Healthcare,47500,276711000000,Irving,TX,United States
+Cardinal Health,cardinalhealth.com,Healthcare,48000,181364000000,Dublin,OH,United States
+Caterpillar,cat.com,Manufacturing,109100,67060000000,Irving,TX,United States
+3M,3m.com,Manufacturing,85000,32184000000,Saint Paul,MN,United States
+Stanley Black & Decker,stanleyblackanddecker.com,Manufacturing,61000,14426000000,New Britain,CT,United States
+
