@@ -1,5 +1,51 @@
 /** API client for Sales Command Center Agents backend */
-const AGENTS_API_URL = process.env.NEXT_PUBLIC_AGENTS_API_URL || "http://localhost:8000";
+const AGENTS_DIRECT =
+  process.env.AGENTS_API_URL ||
+  process.env.NEXT_PUBLIC_AGENTS_API_URL ||
+  "http://127.0.0.1:8000";
+
+const AGENTS_USE_DIRECT_BROWSER = process.env.NEXT_PUBLIC_AGENTS_USE_DIRECT_BROWSER === "true";
+
+/**
+ * Path after `/api/v1/` (may include `?query`). In the browser, defaults to same-origin `/api/agents/...`
+ * so requests avoid CORS. Set `NEXT_PUBLIC_AGENTS_USE_DIRECT_BROWSER=true` to call the backend URL from the client.
+ */
+export function agentsApiUrl(pathWithQuery: string): string {
+  const p = pathWithQuery.replace(/^\/+/, "");
+  if (typeof window !== "undefined" && !AGENTS_USE_DIRECT_BROWSER) {
+    return `/api/agents/${p}`;
+  }
+  return `${AGENTS_DIRECT.replace(/\/$/, "")}/api/v1/${p}`;
+}
+
+/** Parse proxy / FastAPI error bodies; 502 usually means the Python service is down or unreachable. */
+async function agentsFetchErrorDetail(response: Response): Promise<string> {
+  const raw = await response.text();
+  let base = "";
+  try {
+    const j = JSON.parse(raw) as {
+      error?: string;
+      detail?: unknown;
+      message?: unknown;
+    };
+    const asStr = (v: unknown) =>
+      typeof v === "string" ? v : v != null ? JSON.stringify(v).slice(0, 400) : "";
+    const parts = [
+      typeof j.error === "string" && j.error,
+      asStr(j.detail),
+      asStr(j.message),
+    ].filter(Boolean) as string[];
+    base = parts.length ? parts.join(" — ") : raw.trim().slice(0, 400);
+  } catch {
+    base = raw.trim().slice(0, 400);
+  }
+  if (!base) base = response.statusText || `HTTP ${response.status}`;
+  if (response.status === 502) {
+    base +=
+      " — Ensure the agents API is running (npm run agents:dev) and AGENTS_API_URL points to it (default http://127.0.0.1:8000).";
+  }
+  return base;
+}
 
 // ==================== Types ====================
 
@@ -62,7 +108,7 @@ export interface EmailConversationInput {
   };
   conversation_stage: string;
   last_email_thread_summary?: string;
-  channel_preferences?: Record<string, any>;
+  channel_preferences?: Record<string, unknown>;
   product_key?: string;
   template_key?: string;
   custom_message?: string;
@@ -89,7 +135,7 @@ export interface IntentListenerInput {
     author_handle?: string;
     platform: string;
     timestamp: string;
-    engagement_metrics?: Record<string, any>;
+    engagement_metrics?: Record<string, unknown>;
   }>;
 }
 
@@ -169,21 +215,21 @@ export interface EmailDraft {
 
 /** Get available products */
 export async function getProducts(): Promise<Product[]> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/agents/products`);
+  const response = await fetch(agentsApiUrl("agents/products"));
   if (!response.ok) throw new Error(`Failed to fetch products: ${response.statusText}`);
   return response.json();
 }
 
 /** Get available email templates */
 export async function getEmailTemplates(): Promise<Template[]> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/agents/email-templates`);
+  const response = await fetch(agentsApiUrl("agents/email-templates"));
   if (!response.ok) throw new Error(`Failed to fetch email templates: ${response.statusText}`);
   return response.json();
 }
 
 /** Get available LinkedIn templates */
 export async function getLinkedInTemplates(): Promise<Template[]> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/agents/linkedin-templates`);
+  const response = await fetch(agentsApiUrl("agents/linkedin-templates"));
   if (!response.ok) throw new Error(`Failed to fetch LinkedIn templates: ${response.statusText}`);
   return response.json();
 }
@@ -192,34 +238,43 @@ export async function getLinkedInTemplates(): Promise<Template[]> {
 
 /** Generate LinkedIn DM */
 export async function generateLinkedInDM(input: LinkedInDMInput): Promise<LinkedInDMOutput> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/agents/linkedin-dm`, {
+  const response = await fetch(agentsApiUrl("agents/linkedin-dm"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
-  if (!response.ok) throw new Error(`LinkedIn DM generation failed: ${response.statusText}`);
+  if (!response.ok) {
+    const detail = await agentsFetchErrorDetail(response);
+    throw new Error(`LinkedIn DM generation failed: ${detail}`);
+  }
   return response.json();
 }
 
 /** Generate Email */
 export async function generateEmail(input: EmailConversationInput): Promise<EmailConversationOutput> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/agents/email-conversation`, {
+  const response = await fetch(agentsApiUrl("agents/email-conversation"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
-  if (!response.ok) throw new Error(`Email generation failed: ${response.statusText}`);
+  if (!response.ok) {
+    const detail = await agentsFetchErrorDetail(response);
+    throw new Error(`Email generation failed: ${detail}`);
+  }
   return response.json();
 }
 
 /** Process Intent Signals */
 export async function processIntent(input: IntentListenerInput): Promise<IntentListenerOutput> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/agents/intent-listener`, {
+  const response = await fetch(agentsApiUrl("agents/intent-listener"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
-  if (!response.ok) throw new Error(`Intent processing failed: ${response.statusText}`);
+  if (!response.ok) {
+    const detail = await agentsFetchErrorDetail(response);
+    throw new Error(`Intent processing failed: ${detail}`);
+  }
   return response.json();
 }
 
@@ -227,7 +282,7 @@ export async function processIntent(input: IntentListenerInput): Promise<IntentL
 
 /** Search web for intent signals */
 export async function searchIntentSignals(keywords: string[], timeRange: string = "24h"): Promise<IntentSearchResponse> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/intent/search`, {
+  const response = await fetch(agentsApiUrl("intent/search"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ keywords, time_range: timeRange, max_results: 20 }),
@@ -238,14 +293,14 @@ export async function searchIntentSignals(keywords: string[], timeRange: string 
 
 /** Get trending topics */
 export async function getTrendingTopics() {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/intent/trending`);
+  const response = await fetch(agentsApiUrl("intent/trending"));
   if (!response.ok) throw new Error(`Failed to get trending: ${response.statusText}`);
   return response.json();
 }
 
 /** Get keyword suggestions */
 export async function getKeywordSuggestions() {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/intent/keywords/suggestions`);
+  const response = await fetch(agentsApiUrl("intent/keywords/suggestions"));
   if (!response.ok) throw new Error(`Failed to get suggestions: ${response.statusText}`);
   return response.json();
 }
@@ -257,7 +312,7 @@ export async function uploadCSV(file: File): Promise<CSVUploadResponse> {
   const formData = new FormData();
   formData.append("file", file);
   
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/csv/upload`, {
+  const response = await fetch(agentsApiUrl("csv/upload"), {
     method: "POST",
     body: formData,
   });
@@ -267,7 +322,7 @@ export async function uploadCSV(file: File): Promise<CSVUploadResponse> {
 
 /** Get CSV template */
 export async function getCSVTemplate(): Promise<string> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/csv/template`);
+  const response = await fetch(agentsApiUrl("csv/template"));
   if (!response.ok) throw new Error(`Failed to get template: ${response.statusText}`);
   return response.text();
 }
@@ -276,21 +331,21 @@ export async function getCSVTemplate(): Promise<string> {
 
 /** Get Gmail connection status */
 export async function getGmailStatus(): Promise<GmailStatus> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/gmail/status`);
+  const response = await fetch(agentsApiUrl("gmail/status"));
   if (!response.ok) throw new Error(`Failed to get Gmail status: ${response.statusText}`);
   return response.json();
 }
 
 /** Get Gmail OAuth URL */
 export async function getGmailAuthUrl(): Promise<{ auth_url: string }> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/gmail/connect`);
+  const response = await fetch(agentsApiUrl("gmail/connect"));
   if (!response.ok) throw new Error(`Failed to get auth URL: ${response.statusText}`);
   return response.json();
 }
 
 /** Create Gmail drafts */
 export async function createGmailDrafts(drafts: EmailDraft[]): Promise<{ success: boolean; created: number; failed: number; drafts: EmailDraft[] }> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/gmail/drafts`, {
+  const response = await fetch(agentsApiUrl("gmail/drafts"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ drafts }),
@@ -301,7 +356,7 @@ export async function createGmailDrafts(drafts: EmailDraft[]): Promise<{ success
 
 /** Disconnect Gmail */
 export async function disconnectGmail(): Promise<{ success: boolean }> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/gmail/disconnect`, { method: "POST" });
+  const response = await fetch(agentsApiUrl("gmail/disconnect"), { method: "POST" });
   if (!response.ok) throw new Error(`Failed to disconnect: ${response.statusText}`);
   return response.json();
 }
@@ -310,14 +365,14 @@ export async function disconnectGmail(): Promise<{ success: boolean }> {
 
 /** Get Prospects from Agents API */
 export async function getProspects() {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/prospects`);
+  const response = await fetch(agentsApiUrl("prospects"));
   if (!response.ok) throw new Error(`Failed to fetch prospects: ${response.statusText}`);
   return response.json();
 }
 
 /** Create Prospect */
-export async function createProspect(data: any) {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/prospects`, {
+export async function createProspect(data: Record<string, unknown>) {
+  const response = await fetch(agentsApiUrl("prospects"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
@@ -343,14 +398,14 @@ export interface SavedProspect {
 
 /** Get all saved prospects */
 export async function getSavedProspects(): Promise<SavedProspect[]> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/saved-prospects/`);
+  const response = await fetch(agentsApiUrl("saved-prospects/"));
   if (!response.ok) throw new Error(`Failed to fetch saved prospects: ${response.statusText}`);
   return response.json();
 }
 
 /** Save a prospect to database */
 export async function saveProspect(prospect: Omit<ProspectCSV, 'id'> & { source?: string }): Promise<SavedProspect> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/saved-prospects/`, {
+  const response = await fetch(agentsApiUrl("saved-prospects/"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(prospect),
@@ -361,7 +416,7 @@ export async function saveProspect(prospect: Omit<ProspectCSV, 'id'> & { source?
 
 /** Save multiple prospects to database */
 export async function saveProspectsBulk(prospects: Array<Omit<ProspectCSV, 'id'> & { source?: string }>): Promise<{ success: boolean; created: number; errors: string[] }> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/saved-prospects/bulk`, {
+  const response = await fetch(agentsApiUrl("saved-prospects/bulk"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ prospects }),
@@ -372,7 +427,7 @@ export async function saveProspectsBulk(prospects: Array<Omit<ProspectCSV, 'id'>
 
 /** Delete a saved prospect */
 export async function deleteSavedProspect(id: number): Promise<{ success: boolean }> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/saved-prospects/${id}`, {
+  const response = await fetch(agentsApiUrl(`saved-prospects/${id}`), {
     method: "DELETE",
   });
   if (!response.ok) throw new Error(`Failed to delete prospect: ${response.statusText}`);
@@ -381,7 +436,7 @@ export async function deleteSavedProspect(id: number): Promise<{ success: boolea
 
 /** Delete all saved prospects */
 export async function deleteAllSavedProspects(): Promise<{ success: boolean }> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/saved-prospects/`, {
+  const response = await fetch(agentsApiUrl("saved-prospects/"), {
     method: "DELETE",
   });
   if (!response.ok) throw new Error(`Failed to delete prospects: ${response.statusText}`);
@@ -441,42 +496,42 @@ export interface MeetingStats {
 
 /** Get Calendly connection status */
 export async function getCalendlyStatus(): Promise<CalendlyStatus> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/calendly/status`);
+  const response = await fetch(agentsApiUrl("calendly/status"));
   if (!response.ok) throw new Error(`Failed to get Calendly status: ${response.statusText}`);
   return response.json();
 }
 
 /** Get Calendly event types */
 export async function getCalendlyEventTypes(): Promise<CalendlyEventType[]> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/calendly/event-types`);
+  const response = await fetch(agentsApiUrl("calendly/event-types"));
   if (!response.ok) throw new Error(`Failed to get event types: ${response.statusText}`);
   return response.json();
 }
 
 /** Get upcoming meetings */
 export async function getUpcomingMeetings(days: number = 30): Promise<CalendlyEvent[]> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/calendly/meetings/upcoming?days=${days}`);
+  const response = await fetch(agentsApiUrl(`calendly/meetings/upcoming?days=${days}`));
   if (!response.ok) throw new Error(`Failed to get upcoming meetings: ${response.statusText}`);
   return response.json();
 }
 
 /** Get past meetings */
 export async function getPastMeetings(days: number = 30): Promise<CalendlyEvent[]> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/calendly/meetings/past?days=${days}`);
+  const response = await fetch(agentsApiUrl(`calendly/meetings/past?days=${days}`));
   if (!response.ok) throw new Error(`Failed to get past meetings: ${response.statusText}`);
   return response.json();
 }
 
 /** Get today's meetings */
 export async function getTodayMeetings(): Promise<CalendlyEvent[]> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/calendly/meetings/today`);
+  const response = await fetch(agentsApiUrl("calendly/meetings/today"));
   if (!response.ok) throw new Error(`Failed to get today's meetings: ${response.statusText}`);
   return response.json();
 }
 
 /** Get meeting statistics */
 export async function getMeetingStats(): Promise<MeetingStats> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/calendly/stats`);
+  const response = await fetch(agentsApiUrl("calendly/stats"));
   if (!response.ok) throw new Error(`Failed to get meeting stats: ${response.statusText}`);
   return response.json();
 }
@@ -502,7 +557,7 @@ export interface SocialLead {
    reason_for_relevance?: string;
   created_at?: string;
   discovered_at?: string;
-  source_meta?: Record<string, any>;
+  source_meta?: Record<string, unknown>;
 }
 
 export interface SocialSearchRequest {
@@ -638,7 +693,7 @@ export interface LeadGenMetrics {
 
 /** Search social media for buying intent signals */
 export async function searchSocialMedia(request: SocialSearchRequest): Promise<SocialSearchResponse> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/lead-gen/social/search`, {
+  const response = await fetch(agentsApiUrl("lead-gen/social/search"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(request),
@@ -658,14 +713,14 @@ export async function getSocialLeads(params?: { platform?: string; min_intent?: 
   if (params?.sort_by) query.set("sort_by", params.sort_by);
   if (params?.sort_order) query.set("sort_order", params.sort_order);
   
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/lead-gen/social/leads?${query}`);
+  const response = await fetch(agentsApiUrl(`lead-gen/social/leads?${query}`));
   if (!response.ok) throw new Error(`Failed to get leads: ${response.statusText}`);
   return response.json();
 }
 
 /** Discover companies */
 export async function discoverCompanies(request: CompanyDiscoveryRequest): Promise<CompanyDiscoveryResponse> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/lead-gen/companies/discover`, {
+  const response = await fetch(agentsApiUrl("lead-gen/companies/discover"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(request),
@@ -684,14 +739,14 @@ export async function getDiscoveredCompanies(params?: { industry?: string; is_ta
   if (params?.sort_by) query.set("sort_by", params.sort_by);
   if (params?.sort_order) query.set("sort_order", params.sort_order);
   
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/lead-gen/companies?${query}`);
+  const response = await fetch(agentsApiUrl(`lead-gen/companies?${query}`));
   if (!response.ok) throw new Error(`Failed to get companies: ${response.statusText}`);
   return response.json();
 }
 
 /** Discover contacts for a company */
 export async function discoverContacts(request: ContactDiscoveryRequest): Promise<ContactDiscoveryResponse> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/lead-gen/contacts/discover`, {
+  const response = await fetch(agentsApiUrl("lead-gen/contacts/discover"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(request),
@@ -711,14 +766,14 @@ export async function getDiscoveredContacts(params?: { company?: string; seniori
   if (params?.sort_by) query.set("sort_by", params.sort_by);
   if (params?.sort_order) query.set("sort_order", params.sort_order);
   
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/lead-gen/contacts?${query}`);
+  const response = await fetch(agentsApiUrl(`lead-gen/contacts?${query}`));
   if (!response.ok) throw new Error(`Failed to get contacts: ${response.statusText}`);
   return response.json();
 }
 
 /** Generate email address candidates */
 export async function generateEmailCandidates(request: EmailGenerateRequest): Promise<EmailGenerateResponse> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/lead-gen/email/generate`, {
+  const response = await fetch(agentsApiUrl("lead-gen/email/generate"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(request),
@@ -729,21 +784,21 @@ export async function generateEmailCandidates(request: EmailGenerateRequest): Pr
 
 /** Get lead generation statistics */
 export async function getLeadGenStats(): Promise<LeadGenStats> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/lead-gen/stats`);
+  const response = await fetch(agentsApiUrl("lead-gen/stats"));
   if (!response.ok) throw new Error(`Failed to get stats: ${response.statusText}`);
   return response.json();
 }
 
 /** Get lead generation configuration */
 export async function getLeadGenConfig(): Promise<LeadGenConfig> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/lead-gen/config`);
+  const response = await fetch(agentsApiUrl("lead-gen/config"));
   if (!response.ok) throw new Error(`Failed to get config: ${response.statusText}`);
   return response.json();
 }
 
 /** Update search provider (serpapi, google_cse, dummy) */
 export async function setSearchProvider(provider: "serpapi" | "google_cse" | "dummy"): Promise<{ success: boolean; search_provider: string }> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/lead-gen/config/search-provider`, {
+  const response = await fetch(agentsApiUrl("lead-gen/config/search-provider"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ provider }),
@@ -754,7 +809,7 @@ export async function setSearchProvider(provider: "serpapi" | "google_cse" | "du
 
 /** Get lead generation metrics */
 export async function getLeadGenMetrics(): Promise<LeadGenMetrics> {
-  const response = await fetch(`${AGENTS_API_URL}/api/v1/lead-gen/metrics`);
+  const response = await fetch(agentsApiUrl("lead-gen/metrics"));
   if (!response.ok) throw new Error(`Failed to get metrics: ${response.statusText}`);
   return response.json();
 }
@@ -762,16 +817,18 @@ export async function getLeadGenMetrics(): Promise<LeadGenMetrics> {
 // ==================== Dashboard APIs ====================
 
 /** Get dashboard statistics */
-export async function getDashboardStats(): Promise<Record<string, any>> {
-  const res = await fetch(`${AGENTS_API_URL}/api/v1/dashboard/stats`);
+export async function getDashboardStats(): Promise<Record<string, number>> {
+  const res = await fetch(agentsApiUrl("dashboard/stats"));
   if (!res.ok) throw new Error("Failed to fetch dashboard stats");
-  return res.json();
+  const data: unknown = await res.json();
+  return data as Record<string, number>;
 }
 
 /** Get recent activity feed */
-export async function getDashboardActivity(): Promise<any[]> {
-  const res = await fetch(`${AGENTS_API_URL}/api/v1/dashboard/activity?limit=20`);
+export async function getDashboardActivity(): Promise<Record<string, unknown>[]> {
+  const res = await fetch(agentsApiUrl("dashboard/activity?limit=20"));
   if (!res.ok) throw new Error("Failed to fetch activity");
-  return res.json();
+  const data: unknown = await res.json();
+  return data as Record<string, unknown>[];
 }
 

@@ -24,6 +24,8 @@ model User {
   workspaces      Workspace[] @relation("UserWorkspaces")
   ownedWorkspaces Workspace[] @relation("WorkspaceOwner")
   sessions        Session[]
+  meetingEnrichmentsUpdated MeetingEnrichment[] @relation("MeetingEnrichmentUpdatedBy")
+  meetingEnrichmentsEnriched MeetingEnrichment[] @relation("MeetingEnrichmentEnrichedBy")
 }
 
 model Session {
@@ -54,4 +56,57 @@ model Workspace {
 
   users    User[]    @relation("UserWorkspaces")
   sessions Session[]
+  meetingEnrichments MeetingEnrichment[]
+}
+
+// ==================== Meetings (workspace-scoped, Calendly URI as key) ====================
+
+model MeetingEnrichment {
+  id                String   @id @default(cuid())
+  workspaceId       String
+  calendlyEventUri  String
+  startTime         DateTime
+  endTime           DateTime
+  inviteeEmail      String?
+  inviteeName       String?
+  inviteeCompany    String?
+  liveNotes         String?  @db.Text
+  transcriptDraft   String?  @db.Text
+  minutesSummary    String?  @db.Text
+  minutesDetail     String?  @db.Text
+  insightsJson      Json?
+  contactRole       String?
+  contactPhone      String?
+  contactNotes      String?  @db.Text
+  markedCompleteAt  DateTime?
+  lastEnrichedAt    DateTime?
+  enrichedByUserId  String?
+  updatedByUserId   String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  enrichedBy  User?     @relation("MeetingEnrichmentEnrichedBy", fields: [enrichedByUserId], references: [id], onDelete: SetNull)
+  updatedBy   User?     @relation("MeetingEnrichmentUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+  checklistItems MeetingChecklistItem[]
+
+  @@unique([workspaceId, calendlyEventUri])
+  @@index([workspaceId])
+  @@index([startTime])
+}
+
+model MeetingChecklistItem {
+  id                   String   @id @default(cuid())
+  meetingEnrichmentId  String
+  title                String
+  done                 Boolean  @default(false)
+  dueAt                DateTime?
+  source               String   @default("manual")
+  sortOrder            Int      @default(0)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  meeting MeetingEnrichment @relation(fields: [meetingEnrichmentId], references: [id], onDelete: Cascade)
+
+  @@index([meetingEnrichmentId])
 }
