@@ -2,14 +2,17 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { Eye, EyeOff } from "lucide-react";
 
 export default function RegisterPage() {
   const router = useRouter();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -39,135 +42,82 @@ export default function RegisterPage() {
   }
 
   return (
-    <div
-      className="page-enter"
-      style={{
-        display: "flex",
-        minHeight: "100vh",
-        alignItems: "center",
-        justifyContent: "center",
-        background: "var(--bg-primary)",
-        padding: "0 16px",
-      }}
-    >
-      <div
-        style={{
-          width: "100%",
-          maxWidth: 420,
-          borderRadius: 14,
-          border: "1px solid var(--border-subtle)",
-          background: "var(--bg-tertiary)",
-          padding: 28,
-        }}
-      >
-        <h1
-          style={{
-            marginBottom: 8,
-            fontSize: 20,
-            fontWeight: 600,
-            letterSpacing: "-0.01em",
-            color: "var(--text-primary)",
-          }}
-        >
-          Create your account
-        </h1>
-        <p
-          style={{
-            marginBottom: 24,
-            fontSize: 14,
-            color: "var(--text-secondary)",
-          }}
-        >
-          Spin up AI-driven websites, outreach, and booking in minutes.
-        </p>
-        <form
-          onSubmit={onSubmit}
-          style={{ display: "flex", flexDirection: "column", gap: 16 }}
-        >
-          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <label
-              style={{
-                fontSize: 13,
-                fontWeight: 500,
-                color: "var(--text-secondary)",
-              }}
-            >
-              Name
-            </label>
+    <div className="page-enter flex min-h-screen">
+      {/* Left branding panel */}
+      <div className="hidden lg:flex lg:w-1/2 bg-gradient-to-br from-[var(--accent-primary)] to-[var(--card-purple)] items-center justify-center p-12">
+        <div className="text-center">
+          <div className="w-20 h-20 rounded-[var(--radius-xl)] bg-white/20 backdrop-blur-sm flex items-center justify-center text-white font-bold text-2xl tracking-wide mx-auto mb-8">
+            SCC
+          </div>
+          <h2 className="text-3xl font-bold text-white mb-3">Sales Command Center</h2>
+          <p className="text-white/70 text-lg max-w-sm mx-auto">
+            AI-powered outreach platform for intelligent lead discovery and engagement.
+          </p>
+        </div>
+      </div>
+
+      {/* Right form panel */}
+      <div className="flex-1 flex items-center justify-center bg-[var(--bg-page)] p-6">
+        <div className="w-full max-w-[420px] bg-[var(--bg-card)] rounded-[var(--radius-xl)] shadow-[var(--shadow-lg)] p-8">
+          <div className="lg:hidden flex items-center gap-3 mb-8">
+            <div className="w-10 h-10 rounded-[var(--radius-md)] bg-gradient-to-br from-[var(--accent-primary)] to-[var(--card-purple)] flex items-center justify-center text-white font-bold text-sm">
+              SCC
+            </div>
+            <span className="font-bold text-[var(--text-primary)]">Sales Command Center</span>
+          </div>
+
+          <h1 className="text-xl font-bold text-[var(--text-primary)] mb-2">Create your account</h1>
+          <p className="text-sm text-[var(--text-secondary)] mb-6">
+            Spin up AI-driven outreach, lead discovery, and booking in minutes.
+          </p>
+
+          <form onSubmit={onSubmit} className="flex flex-col gap-4">
             <Input
+              label="Name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Agency owner name"
+              placeholder="Your name"
             />
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <label
-              style={{
-                fontSize: 13,
-                fontWeight: 500,
-                color: "var(--text-secondary)",
-              }}
-            >
-              Email
-            </label>
             <Input
+              label="Email"
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
               placeholder="you@example.com"
             />
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <label
-              style={{
-                fontSize: 13,
-                fontWeight: 500,
-                color: "var(--text-secondary)",
-              }}
-            >
-              Password
-            </label>
             <Input
-              type="password"
+              label="Password"
+              type={showPw ? "text" : "password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
               placeholder="••••••••"
+              suffix={
+                <button
+                  type="button"
+                  onClick={() => setShowPw((p) => !p)}
+                  className="cursor-pointer hover:text-[var(--text-primary)] transition-colors"
+                >
+                  {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              }
             />
-          </div>
-          {error && (
-            <p
-              role="alert"
-              style={{ fontSize: 13, color: "var(--danger)" }}
-            >
-              {error}
-            </p>
-          )}
-          <Button type="submit" className="w-full" loading={loading}>
-            Create account
-          </Button>
-        </form>
-        <p
-          style={{
-            marginTop: 16,
-            textAlign: "center",
-            fontSize: 12,
-            color: "var(--text-tertiary)",
-          }}
-        >
-          Already have an account?{" "}
-          <a
-            href="/login"
-            style={{
-              fontWeight: 500,
-              color: "var(--accent-primary)",
-              textDecoration: "none",
-            }}
-          >
-            Sign in
-          </a>
-        </p>
+            {error && (
+              <p role="alert" className="text-xs text-[var(--danger)]">{error}</p>
+            )}
+            <Button type="submit" className="w-full h-11" loading={loading}>
+              Create account
+            </Button>
+          </form>
+
+          <p className="mt-6 text-center text-xs text-[var(--text-tertiary)]">
+            Already have an account?{" "}
+            <Link href="/login" className="font-medium text-[var(--accent-primary)] hover:underline">
+              Sign in
+            </Link>
+          </p>
+        </div>
       </div>
     </div>
   );
