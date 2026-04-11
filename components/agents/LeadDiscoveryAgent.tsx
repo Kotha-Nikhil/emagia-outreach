@@ -1,6 +1,14 @@
 "use client";
 
 import { useState, useEffect, useMemo, useCallback } from "react";
+import { DemoWorkspaceHint } from "@/components/demo/DemoWorkspaceHint";
+import { isAppDemoEnabled } from "@/lib/demo/app-demo";
+import {
+  demoLeadGenStatsFallback,
+  EMPTY_LEAD_GEN_STATS,
+  getDemoDiscoveredCompanies,
+  getDemoDiscoveredContacts,
+} from "@/lib/demo/workspace-samples";
 import {
   discoverCompanies,
   discoverContacts,
@@ -14,337 +22,106 @@ import {
   type LeadGenStats,
 } from "@/lib/api/agents";
 import { useToast } from "@/components/ui/Toaster";
-
-/* ─── shared inline-style helpers ─── */
-
-const s = {
-  page: {
-    display: "flex",
-    flexDirection: "column" as const,
-    gap: 24,
-    fontFamily: "var(--font-display)",
-  },
-  panel: {
-    background: "var(--bg-secondary)",
-    border: "1px solid var(--border-subtle)",
-    borderRadius: 12,
-    overflow: "hidden" as const,
-  },
-  panelInner: {
-    padding: 24,
-  },
-  input: {
-    width: "100%",
-    background: "var(--bg-tertiary)",
-    border: "1px solid var(--border-default)",
-    borderRadius: 8,
-    padding: "10px 14px",
-    color: "var(--text-primary)",
-    fontSize: 14,
-    fontFamily: "var(--font-display)",
-    outline: "none",
-    transition: "border-color .15s",
-  },
-  textarea: {
-    width: "100%",
-    background: "var(--bg-tertiary)",
-    border: "1px solid var(--border-default)",
-    borderRadius: 8,
-    padding: "10px 14px",
-    color: "var(--text-primary)",
-    fontSize: 14,
-    fontFamily: "var(--font-display)",
-    outline: "none",
-    resize: "vertical" as const,
-    transition: "border-color .15s",
-  },
-  label: {
-    display: "block",
-    fontSize: 12,
-    fontWeight: 500,
-    color: "var(--text-secondary)",
-    marginBottom: 6,
-    textTransform: "uppercase" as const,
-    letterSpacing: "0.05em",
-  },
-  btnPrimary: {
-    background: "var(--gradient-accent)",
-    color: "#fff",
-    border: "none",
-    borderRadius: 8,
-    padding: "10px 20px",
-    fontSize: 14,
-    fontWeight: 600,
-    cursor: "pointer",
-    transition: "opacity .15s, transform .1s",
-    fontFamily: "var(--font-display)",
-  },
-  btnSecondary: {
-    background: "var(--bg-tertiary)",
-    color: "var(--text-secondary)",
-    border: "1px solid var(--border-default)",
-    borderRadius: 8,
-    padding: "8px 16px",
-    fontSize: 13,
-    fontWeight: 500,
-    cursor: "pointer",
-    transition: "background .15s, color .15s",
-    fontFamily: "var(--font-display)",
-  },
-  btnGhost: {
-    background: "transparent",
-    color: "var(--text-tertiary)",
-    border: "1px solid transparent",
-    borderRadius: 8,
-    padding: "8px 16px",
-    fontSize: 13,
-    fontWeight: 500,
-    cursor: "pointer",
-    transition: "background .15s, color .15s",
-    fontFamily: "var(--font-display)",
-  },
-  chip: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: 4,
-    padding: "4px 10px",
-    borderRadius: 999,
-    fontSize: 12,
-    fontWeight: 500,
-    border: "1px solid var(--border-default)",
-    background: "var(--bg-tertiary)",
-    color: "var(--text-secondary)",
-  },
-  badge: (color: string) => ({
-    display: "inline-block",
-    padding: "2px 8px",
-    borderRadius: 999,
-    fontSize: 11,
-    fontWeight: 600,
-    background: `${color}18`,
-    color,
-    letterSpacing: "0.02em",
-  }),
-  skeleton: {
-    borderRadius: 6,
-    background:
-      "linear-gradient(90deg, var(--bg-tertiary) 25%, var(--bg-elevated) 50%, var(--bg-tertiary) 75%)",
-    backgroundSize: "200% 100%",
-    animation: "shimmer 1.5s ease-in-out infinite",
-  },
-  emptyState: {
-    textAlign: "center" as const,
-    padding: "64px 24px",
-    color: "var(--text-tertiary)",
-  },
-};
-
-/* ─── small reusable pieces ─── */
-
-function SkeletonBlock({ width = "100%", height = 16 }: { width?: string | number; height?: number }) {
-  return <div style={{ ...s.skeleton, width, height }} />;
-}
-
-function SkeletonRow() {
-  return (
-    <div style={{ display: "flex", gap: 16, padding: "14px 16px", borderBottom: "1px solid var(--border-subtle)" }}>
-      <SkeletonBlock width="25%" height={14} />
-      <SkeletonBlock width="18%" height={14} />
-      <SkeletonBlock width="12%" height={14} />
-      <SkeletonBlock width="20%" height={14} />
-      <SkeletonBlock width="10%" height={14} />
-    </div>
-  );
-}
-
-function SkeletonCard() {
-  return (
-    <div style={{ ...s.panel, padding: 20, display: "flex", flexDirection: "column", gap: 12 }}>
-      <SkeletonBlock width="60%" height={18} />
-      <SkeletonBlock width="40%" height={12} />
-      <SkeletonBlock width="80%" height={12} />
-      <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-        <SkeletonBlock width={80} height={30} />
-        <SkeletonBlock width={60} height={30} />
-      </div>
-    </div>
-  );
-}
-
-function EmptyState({ icon, title, subtitle }: { icon: string; title: string; subtitle: string }) {
-  return (
-    <div style={s.emptyState}>
-      <div style={{ fontSize: 48, marginBottom: 12, opacity: 0.4 }}>{icon}</div>
-      <h3 style={{ fontSize: 18, fontWeight: 600, color: "var(--text-secondary)", marginBottom: 6 }}>{title}</h3>
-      <p style={{ fontSize: 14, color: "var(--text-tertiary)", maxWidth: 360, margin: "0 auto" }}>{subtitle}</p>
-    </div>
-  );
-}
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { Input } from "@/components/ui/Input";
+import { Select } from "@/components/ui/Select";
+import { Tabs } from "@/components/ui/Tabs";
+import { Badge } from "@/components/ui/Badge";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { EmptyState } from "@/components/ui/EmptyState";
+import clsx from "clsx";
+import { Building2, Users, Mail, Download, Save, Copy } from "lucide-react";
 
 function CompletenessIndicator({ contact }: { contact: DiscoveredContact }) {
   const fields = [contact.full_name, contact.title, contact.email, contact.linkedin_url, contact.seniority_level];
   const filled = fields.filter(Boolean).length;
   return (
-    <div style={{ display: "flex", gap: 3, alignItems: "center" }}>
-      {[1, 2, 3, 4, 5].map((n) => (
-        <div
-          key={n}
-          style={{
-            width: 8,
-            height: 8,
-            borderRadius: "50%",
-            background: n <= filled ? "var(--success)" : "var(--bg-elevated)",
-            transition: "background .2s",
-          }}
-        />
+    <div className="flex gap-1 items-center">
+      {[1, 2, 3, 4, 5].map(n => (
+        <div key={n} className={clsx("w-2 h-2 rounded-full transition-colors", n <= filled ? "bg-[var(--success)]" : "bg-[var(--bg-input)]")} />
       ))}
-      <span style={{ fontSize: 11, color: "var(--text-tertiary)", marginLeft: 4 }}>{filled}/5</span>
+      <span className="text-[11px] text-[var(--text-tertiary)] ml-1">{filled}/5</span>
     </div>
   );
 }
 
-/* ═══════════════════════════════════════════════════════════════
-   MAIN COMPONENT
-   ═══════════════════════════════════════════════════════════════ */
-
 export default function LeadDiscoveryAgent() {
   const [activeTab, setActiveTab] = useState<"companies" | "contacts" | "email">("companies");
   const [stats, setStats] = useState<LeadGenStats | null>(null);
-  const [density, setDensity] = useState<"comfortable" | "compact">("comfortable");
   const toast = useToast();
 
-  useEffect(() => {
-    loadStats();
-    const savedDensity = typeof window !== "undefined" ? localStorage.getItem("lead-density") : null;
-    if (savedDensity === "compact" || savedDensity === "comfortable") setDensity(savedDensity);
+  const loadStats = useCallback(async () => {
+    try {
+      setStats(await getLeadGenStats());
+    } catch {
+      setStats(isAppDemoEnabled() ? EMPTY_LEAD_GEN_STATS : null);
+    }
   }, []);
 
-  const loadStats = async () => {
-    try {
-      const data = await getLeadGenStats();
-      setStats(data);
-    } catch (e) {
-      console.error("Failed to load stats:", e);
-    }
-  };
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      void loadStats();
+    }, 0);
+    return () => clearTimeout(id);
+  }, [loadStats]);
 
-  const tabs: { key: typeof activeTab; label: string }[] = [
-    { key: "companies", label: "Companies" },
-    { key: "contacts", label: "Contacts" },
-    { key: "email", label: "Email Finder" },
-  ];
+  const displayStats = useMemo(
+    () => (stats && isAppDemoEnabled() ? demoLeadGenStatsFallback(stats) : stats),
+    [stats],
+  );
 
   return (
-    <div style={s.page}>
-      {/* ── header row ── */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 16 }}>
-        <div>
-          <h1
-            style={{
-              fontSize: 28,
-              fontWeight: 700,
-              color: "var(--text-primary)",
-              margin: 0,
-              letterSpacing: "-0.02em",
-            }}
-          >
-            Lead Discovery
-          </h1>
-          <p style={{ margin: "4px 0 0", fontSize: 14, color: "var(--text-tertiary)" }}>
-            Find companies and finance decision-makers
-          </p>
+    <div className="page-enter flex flex-col gap-6">
+      <div className="flex justify-between items-start flex-wrap gap-4">
+        <div className="flex flex-col gap-2 min-w-0">
+          <div>
+            <h1 className="text-2xl font-bold text-[var(--text-primary)]">Lead Discovery</h1>
+            <p className="text-sm text-[var(--text-tertiary)] mt-1">Find companies and finance decision-makers</p>
+          </div>
+          <DemoWorkspaceHint />
         </div>
-
-        {stats && (
-          <div style={{ display: "flex", gap: 10 }}>
+        {displayStats && (
+          <div className="flex gap-3">
             {[
-              { value: stats.total_companies, label: "Companies", color: "var(--accent-primary)" },
-              { value: stats.total_contacts, label: "Contacts", color: "var(--info)" },
-              { value: stats.contacts_with_email, label: "With Email", color: "var(--success)" },
-            ].map((item) => (
-              <div
-                key={item.label}
-                style={{
-                  background: "var(--bg-secondary)",
-                  border: "1px solid var(--border-subtle)",
-                  borderRadius: 10,
-                  padding: "10px 18px",
-                  minWidth: 90,
-                  textAlign: "center",
-                }}
-              >
-                <div style={{ fontSize: 22, fontWeight: 700, color: item.color, fontFamily: "var(--font-mono)" }}>
-                  {item.value}
-                </div>
-                <div style={{ fontSize: 11, color: "var(--text-tertiary)", marginTop: 2, textTransform: "uppercase", letterSpacing: "0.05em" }}>
-                  {item.label}
-                </div>
+              { value: displayStats.total_companies, label: "Companies", bg: "var(--card-blue-light)", color: "var(--card-blue)" },
+              { value: displayStats.total_contacts, label: "Contacts", bg: "var(--card-purple-light)", color: "var(--card-purple)" },
+              { value: displayStats.contacts_with_email, label: "With Email", bg: "var(--success-light)", color: "var(--success)" },
+            ].map(item => (
+              <div key={item.label} className="px-4 py-2.5 rounded-[var(--radius-md)] min-w-[90px] text-center" style={{ background: item.bg }}>
+                <div className="text-xl font-bold font-mono" style={{ color: item.color }}>{item.value}</div>
+                <div className="text-[11px] text-[var(--text-tertiary)] uppercase tracking-wide mt-0.5">{item.label}</div>
               </div>
             ))}
           </div>
         )}
       </div>
 
-      {/* ── tab bar ── */}
-      <div style={{ display: "flex", gap: 4, borderBottom: "1px solid var(--border-subtle)", paddingBottom: 0 }}>
-        {tabs.map((tab) => {
-          const active = activeTab === tab.key;
-          return (
-            <button
-              key={tab.key}
-              onClick={() => setActiveTab(tab.key)}
-              style={{
-                background: active ? "var(--bg-secondary)" : "transparent",
-                color: active ? "var(--text-primary)" : "var(--text-tertiary)",
-                border: active ? "1px solid var(--border-subtle)" : "1px solid transparent",
-                borderBottom: active ? "1px solid var(--bg-secondary)" : "1px solid transparent",
-                borderRadius: "8px 8px 0 0",
-                padding: "10px 20px",
-                fontSize: 14,
-                fontWeight: active ? 600 : 500,
-                cursor: "pointer",
-                fontFamily: "var(--font-display)",
-                transition: "color .15s, background .15s",
-                position: "relative",
-                bottom: -1,
-              }}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      <Tabs
+        tabs={[
+          { value: "companies", label: "Companies", icon: <Building2 size={16} /> },
+          { value: "contacts", label: "Contacts", icon: <Users size={16} /> },
+          { value: "email", label: "Email Finder", icon: <Mail size={16} /> },
+        ]}
+        value={activeTab}
+        onChange={v => setActiveTab(v as typeof activeTab)}
+        variant="underline"
+      />
 
-      {/* ── tab content ── */}
-      {activeTab === "companies" && <CompaniesTab onRefresh={loadStats} density={density} setDensity={setDensity} toast={toast} />}
-      {activeTab === "contacts" && <ContactsTab onRefresh={loadStats} density={density} setDensity={setDensity} toast={toast} />}
+      {activeTab === "companies" && <CompaniesTab onRefresh={loadStats} toast={toast} />}
+      {activeTab === "contacts" && <ContactsTab onRefresh={loadStats} toast={toast} />}
       {activeTab === "email" && <EmailFinderTab />}
     </div>
   );
 }
 
-/* ═══════════════════════════════════════════════════════════════
-   COMPANIES TAB
-   ═══════════════════════════════════════════════════════════════ */
-
-function CompaniesTab({
-  onRefresh,
-  density,
-  setDensity,
-  toast,
-}: {
-  onRefresh: () => void;
-  density: "comfortable" | "compact";
-  setDensity: (d: "comfortable" | "compact") => void;
-  toast: ReturnType<typeof useToast>;
-}) {
+function CompaniesTab({ onRefresh, toast }: { onRefresh: () => void; toast: ReturnType<typeof useToast> }) {
   const [companyNames, setCompanyNames] = useState("");
   const [discoverWebsites, setDiscoverWebsites] = useState(true);
   const [enrich, setEnrich] = useState(true);
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState<DiscoveredCompany[]>([]);
   const [savedCompanies, setSavedCompanies] = useState<DiscoveredCompany[]>([]);
-  const [error, setError] = useState<string | null>(null);
   const [showSaved, setShowSaved] = useState(false);
   const [industryFilter, setIndustryFilter] = useState("");
   const [employeeFilter, setEmployeeFilter] = useState("");
@@ -356,703 +133,227 @@ function CompaniesTab({
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const pageSize = 20;
 
-  const [savedViews, setSavedViews] = useState<{ name: string; industry?: string; targetOnly?: boolean }[]>(() => {
-    if (typeof window === "undefined") return [];
-    const raw = localStorage.getItem("company-views");
-    return raw ? JSON.parse(raw) : [];
-  });
-
   const loadSavedCompanies = async (targetPage?: number) => {
     const nextPage = targetPage ?? page;
     setLoading(true);
     try {
-      const response = await getDiscoveredCompanies({
-        limit: pageSize,
-        offset: (nextPage - 1) * pageSize,
-        industry: industryFilter || undefined,
-        is_target: targetOnly ? true : undefined,
-      });
-      setSavedCompanies(response.companies || []);
-      setTotal(response.count || 0);
-      setPage(nextPage);
-    } catch (e: any) {
-      setError(e.message);
-    } finally {
-      setLoading(false);
-    }
+      const response = await getDiscoveredCompanies({ limit: pageSize, offset: (nextPage - 1) * pageSize, industry: industryFilter || undefined, is_target: targetOnly ? true : undefined });
+      setSavedCompanies(response.companies || []); setTotal(response.count || 0); setPage(nextPage);
+    } catch (e: unknown) { toast({ title: "Load failed", description: e instanceof Error ? e.message : "Error", variant: "error" }); } finally { setLoading(false); }
   };
 
   const handleDiscover = async () => {
     setLoading(true);
-    setError(null);
     try {
-      const names = companyNames
-        .split("\n")
-        .map((n) => n.trim())
-        .filter(Boolean);
-      if (names.length === 0) {
-        setError("Please enter at least one company name");
-        return;
-      }
-      const response = await discoverCompanies({
-        company_names: names,
-        discover_websites: discoverWebsites,
-        enrich,
-      });
-      setResults(response.companies || []);
-      onRefresh();
+      const names = companyNames.split("\n").map(n => n.trim()).filter(Boolean);
+      if (names.length === 0) { toast({ title: "Enter company names", variant: "warning" }); return; }
+      const response = await discoverCompanies({ company_names: names, discover_websites: discoverWebsites, enrich });
+      setResults(response.companies || []); onRefresh();
       toast({ title: "Discovery complete", description: `${response.companies?.length || 0} companies`, variant: "success" });
-    } catch (e: any) {
-      setError(e.message);
-      toast({ title: "Discovery failed", description: e.message, variant: "error" });
-    } finally {
-      setLoading(false);
-    }
+    } catch (e: unknown) { toast({ title: "Discovery failed", description: e instanceof Error ? e.message : "Error", variant: "error" }); } finally { setLoading(false); }
   };
 
   const exportCompanies = (companies: DiscoveredCompany[]) => {
-    const csv = [
-      "Name,Domain,Industry,Employees,Revenue,Location,LinkedIn,Target Score",
-      ...companies.map(
-        (c) =>
-          `"${c.name}","${c.domain || ""}","${c.industry || ""}","${c.employee_range || c.employee_count || ""}","${c.revenue_range || c.revenue_usd || ""}","${[c.headquarters_city, c.headquarters_state, c.headquarters_country].filter(Boolean).join(", ")}","${c.linkedin_url || ""}",${c.target_score?.toFixed(2) || 0}`
-      ),
-    ].join("\n");
-    const blob = new Blob([csv], { type: "text/csv" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `companies-${new Date().toISOString().split("T")[0]}.csv`;
-    a.click();
+    const csv = ["Name,Domain,Industry,Employees,Revenue,Location,LinkedIn,Target Score", ...companies.map(c => `"${c.name}","${c.domain || ""}","${c.industry || ""}","${c.employee_range || c.employee_count || ""}","${c.revenue_range || c.revenue_usd || ""}","${[c.headquarters_city, c.headquarters_state, c.headquarters_country].filter(Boolean).join(", ")}","${c.linkedin_url || ""}",${c.target_score?.toFixed(2) || 0}`)].join("\n");
+    const blob = new Blob([csv], { type: "text/csv" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `companies-${new Date().toISOString().split("T")[0]}.csv`; a.click();
     toast({ title: "Exported", description: `${companies.length} rows`, variant: "success" });
-  };
-
-  const saveView = () => {
-    const view = { name: `View ${savedViews.length + 1}`, industry: industryFilter || undefined, targetOnly };
-    const next = [...savedViews, view];
-    setSavedViews(next);
-    localStorage.setItem("company-views", JSON.stringify(next));
-    toast({ title: "View saved", variant: "success" });
-  };
-
-  const applyView = (v: { name: string; industry?: string; targetOnly?: boolean }) => {
-    setIndustryFilter(v.industry || "");
-    setTargetOnly(!!v.targetOnly);
-    loadSavedCompanies();
   };
 
   const sorted = useMemo(() => {
     const list = showSaved ? savedCompanies : results;
     if (!sortField) return list;
-    return [...list].sort((a: any, b: any) => {
-      const av = a[sortField] ?? "";
-      const bv = b[sortField] ?? "";
+    return [...list].sort((a, b) => {
+      const key = sortField as keyof DiscoveredCompany;
+      const av = a[key] ?? ""; const bv = b[key] ?? "";
       if (typeof av === "number" && typeof bv === "number") return sortDir === "asc" ? av - bv : bv - av;
       return sortDir === "asc" ? String(av).localeCompare(String(bv)) : String(bv).localeCompare(String(av));
     });
   }, [showSaved, savedCompanies, results, sortField, sortDir]);
 
   const toggleSort = (field: string) => {
-    if (sortField === field) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
-    else {
-      setSortField(field);
-      setSortDir("asc");
-    }
+    if (sortField === field) setSortDir(d => d === "asc" ? "desc" : "asc");
+    else { setSortField(field); setSortDir("asc"); }
   };
-
-  const displayCompanies = sorted;
-  const totalCount = showSaved ? total : results.length;
-  const targetMatchCount = displayCompanies.filter((c) => c.is_target_profile).length;
 
   const employeeFilteredCompanies = useMemo(() => {
-    if (!employeeFilter) return displayCompanies;
+    if (!employeeFilter) return sorted;
     const [minStr, maxStr] = employeeFilter.split("-");
-    const min = parseInt(minStr) || 0;
-    const max = parseInt(maxStr) || Infinity;
-    return displayCompanies.filter((c) => {
-      const count = c.employee_count || 0;
-      return count >= min && count <= max;
-    });
-  }, [displayCompanies, employeeFilter]);
+    const min = parseInt(minStr) || 0; const max = parseInt(maxStr) || Infinity;
+    return sorted.filter(c => { const count = c.employee_count || 0; return count >= min && count <= max; });
+  }, [sorted, employeeFilter]);
 
-  const finalCompanies = employeeFilter ? employeeFilteredCompanies : displayCompanies;
+  const finalCompanies = employeeFilter ? employeeFilteredCompanies : sorted;
+  const totalCount = showSaved ? total : results.length;
+  const targetMatchCount = finalCompanies.filter(c => c.is_target_profile).length;
+  const totalPages = Math.ceil(totalCount / pageSize);
+  const sortIndicator = (field: string) => sortField !== field ? "" : sortDir === "asc" ? " ▲" : " ▼";
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      {/* ── mode toggle ── */}
-      <div style={{ display: "flex", gap: 8 }}>
-        <button
-          onClick={() => setShowSaved(false)}
-          style={!showSaved ? { ...s.btnPrimary, padding: "8px 16px", fontSize: 13 } : { ...s.btnSecondary }}
-        >
-          Discover New
-        </button>
-        <button
-          onClick={() => {
-            setShowSaved(true);
-            loadSavedCompanies();
-          }}
-          style={showSaved ? { ...s.btnPrimary, padding: "8px 16px", fontSize: 13 } : { ...s.btnSecondary }}
-        >
-          Saved Companies
-        </button>
-      </div>
+    <div className="flex flex-col gap-5">
+      <Tabs tabs={[{ value: "discover", label: "Discover New" }, { value: "saved", label: "Saved Companies" }]} value={showSaved ? "saved" : "discover"} onChange={v => { setShowSaved(v === "saved"); if (v === "saved") loadSavedCompanies(); }} variant="pill" />
 
-      {/* ── discover form ── */}
       {!showSaved && (
         <>
-          <div style={{ ...s.panel }}>
-            <div style={s.panelInner}>
-              <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-                <div>
-                  <label style={s.label}>Company Names (one per line)</label>
-                  <textarea
-                    value={companyNames}
-                    onChange={(e) => setCompanyNames(e.target.value)}
-                    rows={5}
-                    style={s.textarea}
-                    placeholder={"Walmart\nTarget Corporation\nBest Buy"}
-                  />
-                </div>
-                <div style={{ display: "flex", gap: 20 }}>
-                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--text-secondary)", cursor: "pointer" }}>
-                    <input type="checkbox" checked={discoverWebsites} onChange={(e) => setDiscoverWebsites(e.target.checked)} />
-                    Discover websites
-                  </label>
-                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--text-secondary)", cursor: "pointer" }}>
-                    <input type="checkbox" checked={enrich} onChange={(e) => setEnrich(e.target.checked)} />
-                    Enrich company data
-                  </label>
-                </div>
-                <button onClick={handleDiscover} disabled={loading} style={{ ...s.btnPrimary, width: "100%", padding: "12px 20px", opacity: loading ? 0.6 : 1 }}>
-                  {loading ? "Discovering..." : "Discover Companies"}
-                </button>
+          <Card hover={false}>
+            <div className="flex flex-col gap-4">
+              <div>
+                <label className="text-xs font-medium text-[var(--text-primary)] block mb-1.5">Company Names (one per line)</label>
+                <textarea value={companyNames} onChange={e => setCompanyNames(e.target.value)} rows={5} placeholder={"Walmart\nTarget Corporation\nBest Buy"} className="w-full bg-[var(--bg-input)] border border-transparent rounded-[var(--radius-md)] px-3 py-2.5 text-sm text-[var(--text-primary)] resize-y focus:outline-none focus:border-[var(--border-input-focus)] focus:ring-3 focus:ring-[var(--accent-primary-subtle)]" />
               </div>
-            </div>
-          </div>
-
-          {error && (
-            <div style={{ padding: 14, background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.2)", borderRadius: 10, color: "var(--danger)", fontSize: 14 }}>
-              {error}
-            </div>
-          )}
-
-          {loading && results.length === 0 && (
-            <div style={{ ...s.panel }}>
-              <div style={{ padding: 16 }}>
-                {[1, 2, 3, 4].map((i) => (
-                  <SkeletonRow key={i} />
-                ))}
+              <div className="flex gap-5">
+                <label className="flex items-center gap-2 text-[13px] text-[var(--text-secondary)] cursor-pointer">
+                  <input type="checkbox" checked={discoverWebsites} onChange={e => setDiscoverWebsites(e.target.checked)} className="accent-[var(--accent-primary)]" /> Discover websites
+                </label>
+                <label className="flex items-center gap-2 text-[13px] text-[var(--text-secondary)] cursor-pointer">
+                  <input type="checkbox" checked={enrich} onChange={e => setEnrich(e.target.checked)} className="accent-[var(--accent-primary)]" /> Enrich data
+                </label>
               </div>
+              <Button onClick={handleDiscover} disabled={loading} loading={loading} variant="primary" className="w-full h-12">
+                {loading ? "Discovering..." : "Discover Companies"}
+              </Button>
+              {isAppDemoEnabled() && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="w-full h-10 text-[13px]"
+                  onClick={() => {
+                    setResults(getDemoDiscoveredCompanies());
+                    toast({ title: "Sample companies loaded", description: "Client-side preview only — not saved to your DB.", variant: "info" });
+                  }}
+                >
+                  Load sample companies
+                </Button>
+              )}
             </div>
-          )}
-
-          {!loading && results.length === 0 && !error && (
-            <EmptyState icon="/" title="Discover Companies" subtitle="Enter company names above to search and enrich your prospect database." />
-          )}
+          </Card>
+          {loading && results.length === 0 && <div className="flex flex-col gap-2">{[1,2,3,4].map(i => <Skeleton key={i} height={48} className="rounded-[var(--radius-md)]" />)}</div>}
+          {!loading && results.length === 0 && <EmptyState icon={Building2} title="Discover Companies" description="Enter company names above to search and enrich your prospect database." />}
         </>
       )}
 
-      {/* ── saved companies filter bar ── */}
       {showSaved && (
         <>
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              gap: 10,
-              alignItems: "center",
-              background: "var(--bg-secondary)",
-              border: "1px solid var(--border-subtle)",
-              borderRadius: 10,
-              padding: "12px 16px",
-            }}
-          >
-            <input
-              value={industryFilter}
-              onChange={(e) => setIndustryFilter(e.target.value)}
-              placeholder="Filter by industry"
-              style={{ ...s.input, width: 180 }}
-            />
-            <select
-              value={employeeFilter}
-              onChange={(e) => setEmployeeFilter(e.target.value)}
-              style={{ ...s.input, width: 170, cursor: "pointer" }}
-            >
-              <option value="">All employee sizes</option>
-              <option value="1-50">1 - 50</option>
-              <option value="51-200">51 - 200</option>
-              <option value="201-1000">201 - 1,000</option>
-              <option value="1001-5000">1,001 - 5,000</option>
-              <option value="5001-Infinity">5,001+</option>
-            </select>
-            <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: "var(--text-secondary)", cursor: "pointer" }}>
-              <input type="checkbox" checked={targetOnly} onChange={(e) => setTargetOnly(e.target.checked)} />
-              Target matches only
+          <Card hover={false} className="!p-3 flex items-center gap-3 flex-wrap">
+            <Input value={industryFilter} onChange={e => setIndustryFilter(e.target.value)} placeholder="Filter industry" className="!w-44 !h-9" />
+            <Select options={[{ value: "", label: "All sizes" }, { value: "1-50", label: "1-50" }, { value: "51-200", label: "51-200" }, { value: "201-1000", label: "201-1K" }, { value: "1001-5000", label: "1K-5K" }, { value: "5001-Infinity", label: "5K+" }]} value={employeeFilter} onChange={setEmployeeFilter} className="w-32" />
+            <label className="flex items-center gap-2 text-[13px] text-[var(--text-secondary)] cursor-pointer">
+              <input type="checkbox" checked={targetOnly} onChange={e => setTargetOnly(e.target.checked)} className="accent-[var(--accent-primary)]" /> Targets only
             </label>
-            <button onClick={() => loadSavedCompanies(1)} style={s.btnSecondary}>
-              Apply
-            </button>
-            <button onClick={saveView} style={s.btnSecondary}>
-              Save View
-            </button>
-            {savedViews.length > 0 && (
-              <select
-                onChange={(e) => {
-                  const v = savedViews.find((x) => x.name === e.target.value);
-                  if (v) applyView(v);
-                }}
-                style={{ ...s.input, width: 160, cursor: "pointer" }}
-                defaultValue=""
-              >
-                <option value="" disabled>
-                  Saved views
-                </option>
-                {savedViews.map((v) => (
-                  <option key={v.name} value={v.name}>
-                    {v.name}
-                  </option>
-                ))}
-              </select>
-            )}
-
-            <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 6 }}>
-              <button
-                onClick={() => setViewMode("table")}
-                style={{
-                  ...(viewMode === "table" ? s.btnPrimary : s.btnGhost),
-                  padding: "6px 10px",
-                  fontSize: 13,
-                }}
-                title="Table view"
-              >
-                Table
-              </button>
-              <button
-                onClick={() => setViewMode("grid")}
-                style={{
-                  ...(viewMode === "grid" ? s.btnPrimary : s.btnGhost),
-                  padding: "6px 10px",
-                  fontSize: 13,
-                }}
-                title="Card grid view"
-              >
-                Cards
-              </button>
-              <div style={{ width: 1, height: 20, background: "var(--border-subtle)", margin: "0 4px" }} />
-              <select
-                value={density}
-                onChange={(e) => {
-                  const d = e.target.value as "comfortable" | "compact";
-                  setDensity(d);
-                  localStorage.setItem("lead-density", d);
-                }}
-                style={{ ...s.input, width: 120, cursor: "pointer" }}
-              >
-                <option value="comfortable">Comfortable</option>
-                <option value="compact">Compact</option>
-              </select>
+            <Button onClick={() => loadSavedCompanies(1)} variant="secondary" size="sm">Apply</Button>
+            <div className="ml-auto">
+              <Tabs tabs={[{ value: "table", label: "Table" }, { value: "grid", label: "Cards" }]} value={viewMode} onChange={v => setViewMode(v as "grid" | "table")} variant="segment" />
             </div>
-          </div>
-
-          {loading && (
-            <div style={{ ...s.panel }}>
-              <div style={{ padding: 16 }}>
-                {viewMode === "table"
-                  ? [1, 2, 3, 4, 5].map((i) => <SkeletonRow key={i} />)
-                  : (
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: 16, padding: 8 }}>
-                      {[1, 2, 3, 4, 5, 6].map((i) => (
-                        <SkeletonCard key={i} />
-                      ))}
-                    </div>
-                  )}
-              </div>
-            </div>
-          )}
-
-          {!loading && finalCompanies.length === 0 && (
-            <EmptyState icon="/" title="No Saved Companies" subtitle="Discover companies to build your prospect database." />
-          )}
+          </Card>
+          {loading && <div className="flex flex-col gap-2">{[1,2,3,4].map(i => <Skeleton key={i} height={48} className="rounded-[var(--radius-md)]" />)}</div>}
+          {!loading && finalCompanies.length === 0 && <EmptyState icon={Building2} title="No Saved Companies" description="Discover companies to build your prospect database." />}
         </>
       )}
 
-      {/* ── results display ── */}
       {finalCompanies.length > 0 && !loading && (
-        <CompanyResults
-          companies={finalCompanies}
-          total={totalCount}
-          page={showSaved ? page : 1}
-          pageSize={showSaved ? pageSize : totalCount}
-          onPageChange={(p) => loadSavedCompanies(p)}
-          density={density}
-          onExport={() => exportCompanies(showSaved ? savedCompanies : results)}
-          viewMode={viewMode}
-          sortField={sortField}
-          sortDir={sortDir}
-          onToggleSort={toggleSort}
-          targetMatchCount={targetMatchCount}
-          toast={toast}
-        />
-      )}
-    </div>
-  );
-}
+        <Card hover={false} className="!p-0 overflow-hidden">
+          <div className="flex justify-between items-center px-4 py-3 border-b border-[var(--border-light)]">
+            <div className="flex gap-4 items-baseline">
+              <span className="text-sm font-semibold text-[var(--text-primary)]">{totalCount} Companies</span>
+              <span className="text-xs text-[var(--success)]">{targetMatchCount} match target</span>
+            </div>
+            <Button onClick={() => exportCompanies(showSaved ? savedCompanies : results)} variant="ghost" size="sm"><Download size={14} /> Export</Button>
+          </div>
 
-/* ─── company results (table + grid views) ─── */
-
-function CompanyResults({
-  companies,
-  total,
-  page,
-  pageSize,
-  onPageChange,
-  density,
-  onExport,
-  viewMode,
-  sortField,
-  sortDir,
-  onToggleSort,
-  targetMatchCount,
-  toast,
-}: {
-  companies: DiscoveredCompany[];
-  total: number;
-  page: number;
-  pageSize: number;
-  onPageChange: (p: number) => void;
-  density: "comfortable" | "compact";
-  onExport: () => void;
-  viewMode: "grid" | "table";
-  sortField: string;
-  sortDir: "asc" | "desc";
-  onToggleSort: (f: string) => void;
-  targetMatchCount: number;
-  toast: ReturnType<typeof useToast>;
-}) {
-  const totalPages = Math.ceil(total / pageSize);
-  const padY = density === "compact" ? 8 : 14;
-
-  const sortIndicator = (field: string) => {
-    if (sortField !== field) return "";
-    return sortDir === "asc" ? " \u25B2" : " \u25BC";
-  };
-
-  const thStyle: React.CSSProperties = {
-    padding: `${padY}px 16px`,
-    fontSize: 11,
-    fontWeight: 600,
-    color: "var(--text-tertiary)",
-    textTransform: "uppercase",
-    letterSpacing: "0.06em",
-    borderBottom: "1px solid var(--border-subtle)",
-    textAlign: "left",
-    cursor: "pointer",
-    userSelect: "none",
-    whiteSpace: "nowrap",
-  };
-
-  const tdStyle: React.CSSProperties = {
-    padding: `${padY}px 16px`,
-    fontSize: 13,
-    color: "var(--text-secondary)",
-    borderBottom: "1px solid var(--border-subtle)",
-    verticalAlign: "middle",
-  };
-
-  return (
-    <div style={s.panel}>
-      {/* header bar */}
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          padding: "12px 16px",
-          borderBottom: "1px solid var(--border-subtle)",
-        }}
-      >
-        <div style={{ display: "flex", gap: 16, alignItems: "baseline" }}>
-          <span style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>{total} Companies</span>
-          <span style={{ fontSize: 12, color: "var(--success)" }}>{targetMatchCount} match target profile</span>
-        </div>
-        <button onClick={onExport} style={s.btnSecondary}>
-          Export CSV
-        </button>
-      </div>
-
-      {viewMode === "table" ? (
-        <div style={{ overflowX: "auto" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse" }}>
-            <thead>
-              <tr style={{ background: "var(--bg-tertiary)" }}>
-                <th style={thStyle} onClick={() => onToggleSort("name")}>
-                  Company{sortIndicator("name")}
-                </th>
-                <th style={thStyle} onClick={() => onToggleSort("industry")}>
-                  Industry{sortIndicator("industry")}
-                </th>
-                <th style={thStyle} onClick={() => onToggleSort("employee_count")}>
-                  Employees{sortIndicator("employee_count")}
-                </th>
-                <th style={thStyle} onClick={() => onToggleSort("headquarters_city")}>
-                  Location{sortIndicator("headquarters_city")}
-                </th>
-                <th style={thStyle} onClick={() => onToggleSort("target_score")}>
-                  Target{sortIndicator("target_score")}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {companies.map((c, i) => (
-                <tr key={i} style={{ transition: "background .1s" }} onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = "var(--bg-tertiary)")} onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = "transparent")}>
-                  <td style={tdStyle}>
-                    <div style={{ fontWeight: 600, color: "var(--text-primary)" }}>{c.name}</div>
-                    {c.domain && (
-                      <a href={`https://${c.domain}`} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, color: "var(--accent-primary)", textDecoration: "none" }}>
-                        {c.domain}
-                      </a>
-                    )}
-                  </td>
-                  <td style={tdStyle}>
-                    {c.industry ? <span style={s.badge("var(--info)")}>{c.industry}</span> : <span style={{ color: "var(--text-tertiary)" }}>--</span>}
-                  </td>
-                  <td style={tdStyle}>{c.employee_range || c.employee_count || "--"}</td>
-                  <td style={{ ...tdStyle, fontSize: 12 }}>{[c.headquarters_city, c.headquarters_state].filter(Boolean).join(", ") || "--"}</td>
-                  <td style={tdStyle}>
-                    <span style={s.badge(c.is_target_profile ? "var(--success)" : "var(--text-tertiary)")}>
-                      {(c.target_score * 100).toFixed(0)}%
-                    </span>
-                  </td>
-                </tr>
+          {viewMode === "table" ? (
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-sm">
+                <thead><tr className="bg-[var(--bg-input)]">
+                  {[{f:"name",l:"Company"},{f:"industry",l:"Industry"},{f:"employee_count",l:"Employees"},{f:"headquarters_city",l:"Location"},{f:"target_score",l:"Target"}].map(col => (
+                    <th key={col.f} onClick={() => toggleSort(col.f)} className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-[var(--text-tertiary)] cursor-pointer select-none whitespace-nowrap">{col.l}{sortIndicator(col.f)}</th>
+                  ))}
+                </tr></thead>
+                <tbody className="divide-y divide-[var(--border-light)]">
+                  {finalCompanies.map((c, i) => (
+                    <tr key={i} className="hover:bg-[#F8F9FC] transition-colors">
+                      <td className="px-4 py-3"><div className="font-semibold text-[var(--text-primary)]">{c.name}</div>{c.domain && <a href={`https://${c.domain}`} target="_blank" rel="noopener noreferrer" className="text-xs text-[var(--accent-primary)] hover:underline">{c.domain}</a>}</td>
+                      <td className="px-4 py-3">{c.industry ? <Badge variant="info">{c.industry}</Badge> : <span className="text-[var(--text-tertiary)]">--</span>}</td>
+                      <td className="px-4 py-3 text-[var(--text-secondary)]">{c.employee_range || c.employee_count || "--"}</td>
+                      <td className="px-4 py-3 text-xs text-[var(--text-secondary)]">{[c.headquarters_city, c.headquarters_state].filter(Boolean).join(", ") || "--"}</td>
+                      <td className="px-4 py-3"><Badge variant={c.is_target_profile ? "success" : "default"}>{(c.target_score * 100).toFixed(0)}%</Badge></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 p-4">
+              {finalCompanies.map((c, i) => (
+                <Card key={i} className="!p-5 flex flex-col gap-2.5">
+                  <div className="flex justify-between items-start">
+                    <div><div className="text-[15px] font-semibold text-[var(--text-primary)]">{c.name}</div>{c.domain && <a href={`https://${c.domain}`} target="_blank" rel="noopener noreferrer" className="text-xs text-[var(--accent-primary)] hover:underline">{c.domain}</a>}</div>
+                    <Badge variant={c.is_target_profile ? "success" : "default"}>{(c.target_score * 100).toFixed(0)}%</Badge>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">{c.industry && <Badge variant="info">{c.industry}</Badge>}{(c.employee_range || c.employee_count) && <span className="text-xs text-[var(--text-tertiary)] bg-[var(--bg-input)] px-2 py-0.5 rounded-full">{c.employee_range || `${c.employee_count} emp`}</span>}</div>
+                  <div className="flex gap-2 mt-auto pt-1">
+                    <Button size="sm" variant="primary" onClick={() => toast({ title: "Find Contacts", description: `Searching for ${c.name}`, variant: "success" })}>Find Contacts</Button>
+                    <Button size="sm" variant="ghost" onClick={() => toast({ title: "Saved", variant: "success" })}><Save size={14} /></Button>
+                  </div>
+                </Card>
               ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        /* ── card grid ── */
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))",
-            gap: 16,
-            padding: 16,
-          }}
-        >
-          {companies.map((c, i) => (
-            <div
-              key={i}
-              style={{
-                background: "var(--bg-tertiary)",
-                border: "1px solid var(--border-default)",
-                borderRadius: 10,
-                padding: 18,
-                display: "flex",
-                flexDirection: "column",
-                gap: 10,
-                transition: "border-color .15s, box-shadow .15s",
-              }}
-              onMouseEnter={(e) => {
-                (e.currentTarget as HTMLElement).style.borderColor = "var(--accent-primary)";
-                (e.currentTarget as HTMLElement).style.boxShadow = "0 0 0 1px var(--accent-primary)";
-              }}
-              onMouseLeave={(e) => {
-                (e.currentTarget as HTMLElement).style.borderColor = "var(--border-default)";
-                (e.currentTarget as HTMLElement).style.boxShadow = "none";
-              }}
-            >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-                <div>
-                  <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>{c.name}</div>
-                  {c.domain && (
-                    <a
-                      href={`https://${c.domain}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{ fontSize: 12, color: "var(--accent-primary)", textDecoration: "none" }}
-                    >
-                      {c.domain}
-                    </a>
-                  )}
-                </div>
-                <span style={s.badge(c.is_target_profile ? "var(--success)" : "var(--text-tertiary)")}>
-                  {(c.target_score * 100).toFixed(0)}%
-                </span>
-              </div>
+            </div>
+          )}
 
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                {c.industry && <span style={s.badge("var(--info)")}>{c.industry}</span>}
-                {(c.employee_range || c.employee_count) && (
-                  <span style={s.chip}>{c.employee_range || `${c.employee_count} employees`}</span>
-                )}
-              </div>
-
-              {c.linkedin_url && (
-                <a href={c.linkedin_url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, color: "var(--accent-primary)", textDecoration: "none" }}>
-                  LinkedIn
-                </a>
-              )}
-
-              <div style={{ display: "flex", gap: 8, marginTop: "auto", paddingTop: 4 }}>
-                <button
-                  style={{ ...s.btnPrimary, padding: "6px 12px", fontSize: 12 }}
-                  onClick={() => toast({ title: "Find Contacts", description: `Searching contacts for ${c.name}`, variant: "success" })}
-                >
-                  Find Contacts
-                </button>
-                <button
-                  style={{ ...s.btnSecondary, padding: "6px 12px", fontSize: 12 }}
-                  onClick={() => toast({ title: "Saved", description: `${c.name} saved`, variant: "success" })}
-                >
-                  Save
-                </button>
+          {showSaved && totalPages > 1 && (
+            <div className="flex justify-between items-center px-4 py-3 border-t border-[var(--border-light)] text-[13px] text-[var(--text-tertiary)]">
+              <span>Page {page} of {totalPages}</span>
+              <div className="flex gap-2">
+                <Button onClick={() => loadSavedCompanies(Math.max(1, page - 1))} disabled={page === 1} variant="ghost" size="sm">Prev</Button>
+                <Button onClick={() => loadSavedCompanies(page + 1)} disabled={page >= totalPages} variant="ghost" size="sm">Next</Button>
               </div>
             </div>
-          ))}
-        </div>
-      )}
-
-      {/* pagination */}
-      {totalPages > 1 && (
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            padding: "10px 16px",
-            borderTop: "1px solid var(--border-subtle)",
-            fontSize: 13,
-            color: "var(--text-tertiary)",
-          }}
-        >
-          <span>
-            Page {page} of {totalPages}
-          </span>
-          <div style={{ display: "flex", gap: 6 }}>
-            <button onClick={() => onPageChange(Math.max(1, page - 1))} disabled={page === 1} style={{ ...s.btnGhost, opacity: page === 1 ? 0.4 : 1, padding: "4px 12px" }}>
-              Prev
-            </button>
-            <button onClick={() => onPageChange(page + 1)} disabled={page >= totalPages} style={{ ...s.btnGhost, opacity: page >= totalPages ? 0.4 : 1, padding: "4px 12px" }}>
-              Next
-            </button>
-          </div>
-        </div>
+          )}
+        </Card>
       )}
     </div>
   );
 }
 
-/* ═══════════════════════════════════════════════════════════════
-   CONTACTS TAB
-   ═══════════════════════════════════════════════════════════════ */
-
-function ContactsTab({
-  onRefresh,
-  density,
-  setDensity,
-  toast,
-}: {
-  onRefresh: () => void;
-  density: "comfortable" | "compact";
-  setDensity: (d: "comfortable" | "compact") => void;
-  toast: ReturnType<typeof useToast>;
-}) {
+function ContactsTab({ onRefresh, toast }: { onRefresh: () => void; toast: ReturnType<typeof useToast> }) {
   const [companyName, setCompanyName] = useState("");
   const [companyDomain, setCompanyDomain] = useState("");
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState<DiscoveredContact[]>([]);
   const [savedContacts, setSavedContacts] = useState<DiscoveredContact[]>([]);
-  const [error, setError] = useState<string | null>(null);
   const [showSaved, setShowSaved] = useState(false);
   const [hasEmailFilter, setHasEmailFilter] = useState<string>("any");
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const pageSize = 25;
 
-  type ContactView = { name: string; hasEmail: string; density: "comfortable" | "compact" };
-  const [savedViews, setSavedViews] = useState<ContactView[]>(() => {
-    if (typeof window === "undefined") return [];
-    const raw = localStorage.getItem("contact-views");
-    return raw ? JSON.parse(raw) : [];
-  });
-
   const loadSavedContacts = async (targetPage?: number) => {
     const nextPage = targetPage ?? page;
     setLoading(true);
     try {
-      const response = await getDiscoveredContacts({
-        limit: pageSize,
-        offset: (nextPage - 1) * pageSize,
-        has_email: hasEmailFilter === "yes" ? true : hasEmailFilter === "no" ? false : undefined,
-      });
-      setSavedContacts(response.contacts || []);
-      setTotal(response.count || 0);
-      setPage(nextPage);
-    } catch (e: any) {
-      setError(e.message);
-    } finally {
-      setLoading(false);
-    }
+      const response = await getDiscoveredContacts({ limit: pageSize, offset: (nextPage - 1) * pageSize, has_email: hasEmailFilter === "yes" ? true : hasEmailFilter === "no" ? false : undefined });
+      setSavedContacts(response.contacts || []); setTotal(response.count || 0); setPage(nextPage);
+    } catch (e: unknown) { toast({ title: "Load failed", description: e instanceof Error ? e.message : "Error", variant: "error" }); } finally { setLoading(false); }
   };
 
   const handleDiscover = async () => {
     setLoading(true);
-    setError(null);
     try {
-      if (!companyName.trim()) {
-        setError("Please enter a company name");
-        return;
-      }
-      const response = await discoverContacts({
-        company_name: companyName.trim(),
-        company_domain: companyDomain.trim() || undefined,
-      });
-      setResults(response.contacts || []);
-      onRefresh();
+      if (!companyName.trim()) { toast({ title: "Enter a company name", variant: "warning" }); return; }
+      const response = await discoverContacts({ company_name: companyName.trim(), company_domain: companyDomain.trim() || undefined });
+      setResults(response.contacts || []); onRefresh();
       toast({ title: "Contacts found", description: `${response.contacts?.length || 0} contacts`, variant: "success" });
-    } catch (e: any) {
-      setError(e.message);
-      toast({ title: "Discovery failed", description: e.message, variant: "error" });
-    } finally {
-      setLoading(false);
-    }
+    } catch (e: unknown) { toast({ title: "Discovery failed", description: e instanceof Error ? e.message : "Error", variant: "error" }); } finally { setLoading(false); }
   };
 
   const exportContacts = (contacts: DiscoveredContact[]) => {
-    const csv = [
-      "Name,Title,Company,Email,LinkedIn,Seniority",
-      ...contacts.map(
-        (c) =>
-          `"${c.full_name}","${c.title}","${c.company_name}","${c.email || ""}","${c.linkedin_url || ""}","${c.seniority_level || ""}"`
-      ),
-    ].join("\n");
-    const blob = new Blob([csv], { type: "text/csv" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `contacts-${new Date().toISOString().split("T")[0]}.csv`;
-    a.click();
+    const csv = ["Name,Title,Company,Email,LinkedIn,Seniority", ...contacts.map(c => `"${c.full_name}","${c.title}","${c.company_name}","${c.email || ""}","${c.linkedin_url || ""}","${c.seniority_level || ""}"`)].join("\n");
+    const blob = new Blob([csv], { type: "text/csv" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `contacts-${new Date().toISOString().split("T")[0]}.csv`; a.click();
     toast({ title: "Exported", description: `${contacts.length} rows`, variant: "success" });
-  };
-
-  const saveView = () => {
-    const view: ContactView = { name: `View ${savedViews.length + 1}`, hasEmail: hasEmailFilter, density };
-    const next = [...savedViews, view];
-    setSavedViews(next);
-    localStorage.setItem("contact-views", JSON.stringify(next));
-    toast({ title: "View saved", variant: "success" });
-  };
-
-  const applyView = (v: ContactView) => {
-    setHasEmailFilter(v.hasEmail);
-    setDensity(v.density);
-    localStorage.setItem("lead-density", v.density);
-    loadSavedContacts(1);
   };
 
   const buildLinkedInUrl = (c: DiscoveredContact) => {
     if (c.linkedin_url) return c.linkedin_url;
-    const nameParts = c.full_name.toLowerCase().replace(/[^a-z\s]/g, "").split(/\s+/).filter(Boolean);
-    if (nameParts.length >= 2) return `https://www.linkedin.com/in/${nameParts.join("-")}`;
-    return null;
+    const parts = c.full_name.toLowerCase().replace(/[^a-z\s]/g, "").split(/\s+/).filter(Boolean);
+    return parts.length >= 2 ? `https://www.linkedin.com/in/${parts.join("-")}` : null;
   };
 
   const displayContacts = showSaved ? savedContacts : results;
@@ -1060,261 +361,83 @@ function ContactsTab({
   const totalPages = Math.ceil(totalCount / (showSaved ? pageSize : Math.max(totalCount, 1)));
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      {/* ── mode toggle ── */}
-      <div style={{ display: "flex", gap: 8 }}>
-        <button
-          onClick={() => setShowSaved(false)}
-          style={!showSaved ? { ...s.btnPrimary, padding: "8px 16px", fontSize: 13 } : { ...s.btnSecondary }}
-        >
-          Discover New
-        </button>
-        <button
-          onClick={() => {
-            setShowSaved(true);
-            loadSavedContacts();
-          }}
-          style={showSaved ? { ...s.btnPrimary, padding: "8px 16px", fontSize: 13 } : { ...s.btnSecondary }}
-        >
-          Saved Contacts
-        </button>
-      </div>
+    <div className="flex flex-col gap-5">
+      <Tabs tabs={[{ value: "discover", label: "Discover New" }, { value: "saved", label: "Saved Contacts" }]} value={showSaved ? "saved" : "discover"} onChange={v => { setShowSaved(v === "saved"); if (v === "saved") loadSavedContacts(); }} variant="pill" />
 
-      {/* ── discover form ── */}
       {!showSaved && (
         <>
-          <div style={s.panel}>
-            <div style={s.panelInner}>
-              <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
-                  <div>
-                    <label style={s.label}>Company Name *</label>
-                    <input
-                      value={companyName}
-                      onChange={(e) => setCompanyName(e.target.value)}
-                      style={s.input}
-                      placeholder="Acme Corporation"
-                    />
-                  </div>
-                  <div>
-                    <label style={s.label}>Company Domain (optional)</label>
-                    <input
-                      value={companyDomain}
-                      onChange={(e) => setCompanyDomain(e.target.value)}
-                      style={s.input}
-                      placeholder="acme.com"
-                    />
-                  </div>
-                </div>
-                <button onClick={handleDiscover} disabled={loading} style={{ ...s.btnPrimary, width: "100%", padding: "12px 20px", opacity: loading ? 0.6 : 1 }}>
-                  {loading ? "Searching..." : "Discover Finance Contacts"}
-                </button>
+          <Card hover={false}>
+            <div className="flex flex-col gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <Input label="Company Name *" value={companyName} onChange={e => setCompanyName(e.target.value)} placeholder="Acme Corporation" />
+                <Input label="Company Domain (optional)" value={companyDomain} onChange={e => setCompanyDomain(e.target.value)} placeholder="acme.com" />
               </div>
+              <Button onClick={handleDiscover} disabled={loading} loading={loading} variant="primary" className="w-full h-12">
+                {loading ? "Searching..." : "Discover Finance Contacts"}
+              </Button>
+              {isAppDemoEnabled() && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="w-full h-10 text-[13px]"
+                  onClick={() => {
+                    setResults(getDemoDiscoveredContacts());
+                    toast({ title: "Sample contacts loaded", description: "Client-side preview — not saved.", variant: "info" });
+                  }}
+                >
+                  Load sample contacts
+                </Button>
+              )}
             </div>
-          </div>
-
-          {error && (
-            <div style={{ padding: 14, background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.2)", borderRadius: 10, color: "var(--danger)", fontSize: 14 }}>
-              {error}
-            </div>
-          )}
-
-          {loading && results.length === 0 && (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: 16 }}>
-              {[1, 2, 3, 4].map((i) => (
-                <SkeletonCard key={i} />
-              ))}
-            </div>
-          )}
-
-          {!loading && results.length === 0 && !error && (
-            <EmptyState icon="@" title="Find Finance Decision-Makers" subtitle="Enter a company name to discover CFOs, VPs, and finance leaders." />
-          )}
+          </Card>
+          {loading && results.length === 0 && <div className="grid grid-cols-1 md:grid-cols-2 gap-4">{[1,2,3,4].map(i => <Skeleton key={i} height={120} className="rounded-[var(--radius-lg)]" />)}</div>}
+          {!loading && results.length === 0 && <EmptyState icon={Users} title="Find Finance Decision-Makers" description="Enter a company name to discover CFOs, VPs, and finance leaders." />}
         </>
       )}
 
-      {/* ── saved contacts filter bar ── */}
       {showSaved && (
         <>
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              gap: 10,
-              alignItems: "center",
-              background: "var(--bg-secondary)",
-              border: "1px solid var(--border-subtle)",
-              borderRadius: 10,
-              padding: "12px 16px",
-            }}
-          >
-            <label style={{ fontSize: 13, color: "var(--text-secondary)" }}>Has Email:</label>
-            <select value={hasEmailFilter} onChange={(e) => setHasEmailFilter(e.target.value)} style={{ ...s.input, width: 100, cursor: "pointer" }}>
-              <option value="any">Any</option>
-              <option value="yes">Yes</option>
-              <option value="no">No</option>
-            </select>
-            <button onClick={() => loadSavedContacts(1)} style={s.btnSecondary}>
-              Apply
-            </button>
-            <button onClick={saveView} style={s.btnSecondary}>
-              Save View
-            </button>
-            {savedViews.length > 0 && (
-              <select
-                onChange={(e) => {
-                  const v = savedViews.find((x) => x.name === e.target.value);
-                  if (v) applyView(v);
-                }}
-                style={{ ...s.input, width: 150, cursor: "pointer" }}
-                defaultValue=""
-              >
-                <option value="" disabled>
-                  Saved views
-                </option>
-                {savedViews.map((v) => (
-                  <option key={v.name} value={v.name}>
-                    {v.name}
-                  </option>
-                ))}
-              </select>
-            )}
-            <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8 }}>
-              <label style={{ fontSize: 13, color: "var(--text-tertiary)" }}>Density</label>
-              <select
-                value={density}
-                onChange={(e) => {
-                  const d = e.target.value as "comfortable" | "compact";
-                  setDensity(d);
-                  localStorage.setItem("lead-density", d);
-                }}
-                style={{ ...s.input, width: 120, cursor: "pointer" }}
-              >
-                <option value="comfortable">Comfortable</option>
-                <option value="compact">Compact</option>
-              </select>
-            </div>
-          </div>
-
-          {loading && (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: 16 }}>
-              {[1, 2, 3, 4, 5, 6].map((i) => (
-                <SkeletonCard key={i} />
-              ))}
-            </div>
-          )}
-
-          {!loading && savedContacts.length === 0 && (
-            <EmptyState icon="@" title="No Saved Contacts" subtitle="Discover contacts to build your prospect database." />
-          )}
+          <Card hover={false} className="!p-3 flex items-center gap-3 flex-wrap">
+            <Select options={[{ value: "any", label: "Any email" }, { value: "yes", label: "Has email" }, { value: "no", label: "No email" }]} value={hasEmailFilter} onChange={setHasEmailFilter} className="w-32" />
+            <Button onClick={() => loadSavedContacts(1)} variant="secondary" size="sm">Apply</Button>
+          </Card>
+          {loading && <div className="grid grid-cols-1 md:grid-cols-2 gap-4">{[1,2,3,4].map(i => <Skeleton key={i} height={120} className="rounded-[var(--radius-lg)]" />)}</div>}
+          {!loading && savedContacts.length === 0 && <EmptyState icon={Users} title="No Saved Contacts" description="Discover contacts to build your database." />}
         </>
       )}
 
-      {/* ── results as cards ── */}
       {displayContacts.length > 0 && !loading && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          {/* header bar */}
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              padding: "10px 4px",
-            }}
-          >
-            <div style={{ display: "flex", gap: 16, alignItems: "baseline" }}>
-              <span style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>{totalCount} Contacts</span>
-              <span style={{ fontSize: 12, color: "var(--success)" }}>
-                {displayContacts.filter((c) => c.email).length} with email
-              </span>
+        <div className="flex flex-col gap-4">
+          <div className="flex justify-between items-center">
+            <div className="flex gap-4 items-baseline">
+              <span className="text-sm font-semibold text-[var(--text-primary)]">{totalCount} Contacts</span>
+              <span className="text-xs text-[var(--success)]">{displayContacts.filter(c => c.email).length} with email</span>
             </div>
-            <button onClick={() => exportContacts(showSaved ? savedContacts : results)} style={s.btnSecondary}>
-              Export CSV
-            </button>
+            <Button onClick={() => exportContacts(showSaved ? savedContacts : results)} variant="ghost" size="sm"><Download size={14} /> Export</Button>
           </div>
-
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))",
-              gap: 14,
-            }}
-          >
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
             {displayContacts.map((c, i) => {
               const linkedIn = buildLinkedInUrl(c);
               return (
-                <div
-                  key={i}
-                  style={{
-                    background: "var(--bg-secondary)",
-                    border: "1px solid var(--border-subtle)",
-                    borderRadius: 10,
-                    padding: 18,
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 8,
-                    transition: "border-color .15s",
-                  }}
-                  onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.borderColor = "var(--border-default)")}
-                  onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.borderColor = "var(--border-subtle)")}
-                >
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-                    <div>
-                      <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>{c.full_name}</div>
-                      <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 2 }}>{c.title}</div>
-                    </div>
+                <Card key={i} className="!p-5 flex flex-col gap-2">
+                  <div className="flex justify-between items-start">
+                    <div><div className="text-[15px] font-semibold text-[var(--text-primary)]">{c.full_name}</div><div className="text-[13px] text-[var(--text-secondary)] mt-0.5">{c.title}</div></div>
                     <CompletenessIndicator contact={c} />
                   </div>
-
-                  <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{c.company_name}</div>
-
-                  {c.seniority_level && <span style={{ ...s.badge("var(--info)"), alignSelf: "flex-start" }}>{c.seniority_level}</span>}
-
-                  <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 4 }}>
-                    {c.email ? (
-                      <div style={{ fontSize: 13, color: "var(--accent-primary)", fontFamily: "var(--font-mono)" }}>{c.email}</div>
-                    ) : (
-                      <div style={{ fontSize: 12, color: "var(--text-tertiary)", fontStyle: "italic" }}>No email found</div>
-                    )}
-                    {linkedIn && (
-                      <a
-                        href={linkedIn}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={{ fontSize: 12, color: "var(--accent-primary)", textDecoration: "none" }}
-                      >
-                        {c.linkedin_url ? "LinkedIn Profile" : "LinkedIn (estimated)"}
-                      </a>
-                    )}
+                  <div className="text-xs text-[var(--text-tertiary)]">{c.company_name}</div>
+                  {c.seniority_level && <Badge variant="info" className="self-start">{c.seniority_level}</Badge>}
+                  <div className="flex flex-col gap-1 mt-1">
+                    {c.email ? <span className="text-[13px] text-[var(--accent-primary)] font-mono">{c.email}</span> : <span className="text-xs text-[var(--text-tertiary)] italic">No email found</span>}
+                    {linkedIn && <a href={linkedIn} target="_blank" rel="noopener noreferrer" className="text-xs text-[var(--accent-primary)] hover:underline">{c.linkedin_url ? "LinkedIn Profile" : "LinkedIn (estimated)"}</a>}
                   </div>
-                </div>
+                </Card>
               );
             })}
           </div>
-
-          {/* pagination */}
           {showSaved && totalPages > 1 && (
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                padding: "10px 4px",
-                fontSize: 13,
-                color: "var(--text-tertiary)",
-              }}
-            >
-              <span>
-                Page {page} of {totalPages}
-              </span>
-              <div style={{ display: "flex", gap: 6 }}>
-                <button onClick={() => loadSavedContacts(Math.max(1, page - 1))} disabled={page === 1} style={{ ...s.btnGhost, opacity: page === 1 ? 0.4 : 1, padding: "4px 12px" }}>
-                  Prev
-                </button>
-                <button onClick={() => loadSavedContacts(page + 1)} disabled={page >= totalPages} style={{ ...s.btnGhost, opacity: page >= totalPages ? 0.4 : 1, padding: "4px 12px" }}>
-                  Next
-                </button>
-              </div>
+            <div className="flex justify-between items-center text-[13px] text-[var(--text-tertiary)]">
+              <span>Page {page} of {totalPages}</span>
+              <div className="flex gap-2"><Button onClick={() => loadSavedContacts(Math.max(1, page - 1))} disabled={page === 1} variant="ghost" size="sm">Prev</Button><Button onClick={() => loadSavedContacts(page + 1)} disabled={page >= totalPages} variant="ghost" size="sm">Next</Button></div>
             </div>
           )}
         </div>
@@ -1322,10 +445,6 @@ function ContactsTab({
     </div>
   );
 }
-
-/* ═══════════════════════════════════════════════════════════════
-   EMAIL FINDER TAB
-   ═══════════════════════════════════════════════════════════════ */
 
 function EmailFinderTab() {
   const [firstName, setFirstName] = useState("");
@@ -1334,178 +453,69 @@ function EmailFinderTab() {
   const [loading, setLoading] = useState(false);
   const [candidates, setCandidates] = useState<EmailCandidate[]>([]);
   const [bestGuess, setBestGuess] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
 
   const handleGenerate = async () => {
     setLoading(true);
-    setError(null);
     try {
-      if (!firstName.trim() || !lastName.trim() || !domain.trim()) {
-        setError("Please fill in all fields");
-        return;
-      }
-      const response = await generateEmailCandidates({
-        first_name: firstName.trim(),
-        last_name: lastName.trim(),
-        company_domain: domain.trim(),
-        num_patterns: 8,
-      });
-      setCandidates(response.candidates || []);
-      setBestGuess(response.best_guess || null);
-    } catch (e: any) {
-      setError(e.message);
-    } finally {
-      setLoading(false);
-    }
+      if (!firstName.trim() || !lastName.trim() || !domain.trim()) { toast({ title: "Fill all fields", variant: "warning" }); return; }
+      const response = await generateEmailCandidates({ first_name: firstName.trim(), last_name: lastName.trim(), company_domain: domain.trim(), num_patterns: 8 });
+      setCandidates(response.candidates || []); setBestGuess(response.best_guess || null);
+    } catch (e: unknown) { toast({ title: "Error", description: e instanceof Error ? e.message : "Error", variant: "error" }); } finally { setLoading(false); }
   };
 
-  const copyEmail = (email: string) => {
-    navigator.clipboard.writeText(email);
-  };
-
-  const confidenceColor = (c: number) => {
-    if (c >= 0.7) return "var(--success)";
-    if (c >= 0.4) return "var(--warning)";
-    return "var(--text-tertiary)";
-  };
+  const copyEmail = (email: string) => { navigator.clipboard.writeText(email); toast({ title: "Copied", variant: "success" }); };
+  const confidenceColor = (c: number) => c >= 0.7 ? "var(--success)" : c >= 0.4 ? "var(--warning)" : "var(--text-tertiary)";
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      {/* ── input form ── */}
-      <div style={s.panel}>
-        <div style={s.panelInner}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 16 }}>
-              <div>
-                <label style={s.label}>First Name</label>
-                <input value={firstName} onChange={(e) => setFirstName(e.target.value)} style={s.input} placeholder="John" />
-              </div>
-              <div>
-                <label style={s.label}>Last Name</label>
-                <input value={lastName} onChange={(e) => setLastName(e.target.value)} style={s.input} placeholder="Smith" />
-              </div>
-              <div>
-                <label style={s.label}>Company Domain</label>
-                <input value={domain} onChange={(e) => setDomain(e.target.value)} style={s.input} placeholder="acme.com" />
-              </div>
-            </div>
-            <button onClick={handleGenerate} disabled={loading} style={{ ...s.btnPrimary, width: "100%", padding: "12px 20px", opacity: loading ? 0.6 : 1 }}>
-              {loading ? "Generating..." : "Generate Email Candidates"}
-            </button>
+    <div className="flex flex-col gap-5">
+      <Card hover={false}>
+        <div className="flex flex-col gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <Input label="First Name" value={firstName} onChange={e => setFirstName(e.target.value)} placeholder="John" />
+            <Input label="Last Name" value={lastName} onChange={e => setLastName(e.target.value)} placeholder="Smith" />
+            <Input label="Company Domain" value={domain} onChange={e => setDomain(e.target.value)} placeholder="acme.com" />
           </div>
+          <Button onClick={handleGenerate} disabled={loading} loading={loading} variant="primary" className="w-full h-12">
+            {loading ? "Generating..." : "Generate Email Candidates"}
+          </Button>
         </div>
-      </div>
+      </Card>
 
-      {error && (
-        <div style={{ padding: 14, background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.2)", borderRadius: 10, color: "var(--danger)", fontSize: 14 }}>
-          {error}
-        </div>
-      )}
+      {loading && candidates.length === 0 && <div className="flex flex-col gap-2">{[1,2,3,4].map(i => <Skeleton key={i} height={32} className="rounded-[var(--radius-sm)]" />)}</div>}
 
-      {/* ── loading skeleton ── */}
-      {loading && candidates.length === 0 && (
-        <div style={s.panel}>
-          <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
-            {[1, 2, 3, 4].map((i) => (
-              <div key={i} style={{ display: "flex", gap: 16, alignItems: "center" }}>
-                <SkeletonBlock width="40%" height={16} />
-                <SkeletonBlock width="15%" height={12} />
-                <SkeletonBlock width="20%" height={8} />
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* ── best guess ── */}
       {bestGuess && (
-        <div
-          style={{
-            padding: 16,
-            background: "rgba(16,185,129,0.06)",
-            border: "1px solid rgba(16,185,129,0.2)",
-            borderRadius: 10,
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-          }}
-        >
+        <div className="flex justify-between items-center p-4 rounded-[var(--radius-md)] bg-[var(--success-light)] border border-[var(--success)]/20">
           <div>
-            <div style={{ fontSize: 12, fontWeight: 600, color: "var(--success)", marginBottom: 4, textTransform: "uppercase", letterSpacing: "0.05em" }}>
-              Best Guess
-            </div>
-            <div style={{ fontSize: 18, fontWeight: 600, color: "var(--text-primary)", fontFamily: "var(--font-mono)" }}>{bestGuess}</div>
+            <div className="text-[12px] font-semibold text-[var(--success)] uppercase tracking-wide mb-1">Best Guess</div>
+            <div className="text-lg font-semibold text-[var(--text-primary)] font-mono">{bestGuess}</div>
           </div>
-          <button
-            onClick={() => copyEmail(bestGuess)}
-            style={{ ...s.btnSecondary, borderColor: "rgba(16,185,129,0.3)", color: "var(--success)" }}
-          >
-            Copy
-          </button>
+          <Button onClick={() => copyEmail(bestGuess)} variant="secondary" size="sm"><Copy size={14} /> Copy</Button>
         </div>
       )}
 
-      {/* ── candidates list ── */}
       {candidates.length > 0 && (
-        <div style={s.panel}>
-          <div
-            style={{
-              padding: "12px 16px",
-              borderBottom: "1px solid var(--border-subtle)",
-              fontSize: 14,
-              fontWeight: 600,
-              color: "var(--text-primary)",
-            }}
-          >
-            {candidates.length} Email Candidates
-          </div>
+        <Card hover={false} className="!p-0 overflow-hidden">
+          <div className="px-4 py-3 border-b border-[var(--border-light)] text-sm font-semibold text-[var(--text-primary)]">{candidates.length} Email Candidates</div>
           {candidates.map((c, i) => (
-            <div
-              key={i}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                padding: "12px 16px",
-                borderBottom: i < candidates.length - 1 ? "1px solid var(--border-subtle)" : "none",
-                transition: "background .1s",
-              }}
-              onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = "var(--bg-tertiary)")}
-              onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = "transparent")}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                <span style={{ fontFamily: "var(--font-mono)", fontSize: 14, color: "var(--accent-primary)" }}>{c.email}</span>
-                <span style={s.chip}>{c.pattern_used}</span>
+            <div key={i} className="flex items-center justify-between px-4 py-3 border-b border-[var(--border-light)] last:border-b-0 hover:bg-[#F8F9FC] transition-colors">
+              <div className="flex items-center gap-3">
+                <span className="font-mono text-sm text-[var(--accent-primary)]">{c.email}</span>
+                <span className="text-xs bg-[var(--bg-input)] text-[var(--text-tertiary)] px-2 py-0.5 rounded-full">{c.pattern_used}</span>
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                {/* confidence bar */}
-                <div style={{ width: 80, height: 6, background: "var(--bg-elevated)", borderRadius: 3, overflow: "hidden" }}>
-                  <div
-                    style={{
-                      width: `${c.confidence * 100}%`,
-                      height: "100%",
-                      background: confidenceColor(c.confidence),
-                      borderRadius: 3,
-                      transition: "width .3s",
-                    }}
-                  />
+              <div className="flex items-center gap-3">
+                <div className="w-20 h-1.5 rounded-full bg-[var(--bg-input)] overflow-hidden">
+                  <div className="h-full rounded-full transition-all duration-300" style={{ width: `${c.confidence * 100}%`, background: confidenceColor(c.confidence) }} />
                 </div>
-                <span style={{ fontSize: 12, color: confidenceColor(c.confidence), fontFamily: "var(--font-mono)", minWidth: 36, textAlign: "right" }}>
-                  {(c.confidence * 100).toFixed(0)}%
-                </span>
-                <button onClick={() => copyEmail(c.email)} style={{ ...s.btnGhost, padding: "4px 10px", fontSize: 12 }}>
-                  Copy
-                </button>
+                <span className="text-xs font-mono min-w-[36px] text-right" style={{ color: confidenceColor(c.confidence) }}>{(c.confidence * 100).toFixed(0)}%</span>
+                <Button onClick={() => copyEmail(c.email)} variant="ghost" size="sm"><Copy size={14} /></Button>
               </div>
             </div>
           ))}
-        </div>
+        </Card>
       )}
 
-      {/* ── empty state ── */}
-      {!loading && candidates.length === 0 && !error && (
-        <EmptyState icon="@" title="Email Pattern Generator" subtitle="Generate likely email addresses using common corporate patterns." />
-      )}
+      {!loading && candidates.length === 0 && <EmptyState icon={Mail} title="Email Pattern Generator" description="Generate likely email addresses using common corporate patterns." />}
     </div>
   );
 }

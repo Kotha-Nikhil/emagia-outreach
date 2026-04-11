@@ -1,72 +1,62 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
+import { DemoWorkspaceHint } from "@/components/demo/DemoWorkspaceHint";
+import { isAppDemoEnabled } from "@/lib/demo/app-demo";
+import {
+  clearAgentsBannerDismissed,
+  dismissAgentsBannerThisSession,
+  isAgentsBannerDismissedThisSession,
+} from "@/lib/demo/agents-banner-session";
+import {
+  DEMO_AGENT_EMAIL_TEMPLATES_FALLBACK,
+  DEMO_AGENT_PRODUCTS_FALLBACK,
+  coerceAgentEmailTemplateKey,
+  coerceAgentProductKey,
+} from "@/lib/demo/agent-catalog-fallback";
+import {
+  DEMO_PROSPECT_BULK_COUNT,
+  getDemoProspectBulkRows,
+  mergeLocalDemoProspects,
+} from "@/lib/demo/workspace-samples";
 import {
   generateEmail,
   uploadCSV,
   getSavedProspects,
   saveProspect,
   saveProspectsBulk,
-  deleteSavedProspect,
   getProducts,
   getEmailTemplates,
   getGmailStatus,
   getGmailAuthUrl,
   createGmailDrafts,
   disconnectGmail,
-  type EmailConversationInput,
   type EmailDraft,
   type SavedProspect,
   type Product,
   type Template,
 } from "@/lib/api/agents";
 import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { Input } from "@/components/ui/Input";
+import { Select } from "@/components/ui/Select";
+import { Tabs } from "@/components/ui/Tabs";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toaster";
-
-const panelStyle: React.CSSProperties = {
-  background: "var(--bg-secondary)",
-  borderRadius: 12,
-  border: "1px solid var(--border-subtle)",
-};
-
-const inputStyle: React.CSSProperties = {
-  width: "100%",
-  background: "var(--bg-secondary)",
-  border: "1px solid var(--border-subtle)",
-  borderRadius: 8,
-  padding: "8px 12px",
-  color: "var(--text-primary)",
-  fontSize: 13,
-  outline: "none",
-};
-
-const labelStyle: React.CSSProperties = {
-  display: "block",
-  fontSize: 11,
-  fontWeight: 500,
-  color: "var(--text-tertiary)",
-  marginBottom: 4,
-  textTransform: "uppercase" as const,
-  letterSpacing: "0.05em",
-};
-
-const cardStyle: React.CSSProperties = {
-  background: "var(--bg-tertiary)",
-  borderRadius: 10,
-  border: "1px solid var(--border-subtle)",
-  padding: 16,
-};
+import { ProspectList } from "./shared/ProspectList";
+import { CSVUpload } from "./shared/CSVUpload";
+import { Mail, Copy, Send, RefreshCw, ChevronDown, Wifi, WifiOff } from "lucide-react";
 
 export default function EmailAgent() {
   const [prospects, setProspects] = useState<SavedProspect[]>([]);
+  const prospectsRef = useRef<SavedProspect[]>([]);
+  prospectsRef.current = prospects;
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [products, setProducts] = useState<Product[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [loading, setLoading] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [drafts, setDrafts] = useState<Array<{ prospect: SavedProspect; draft: EmailDraft; copied: boolean }>>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
   const [gmailConnected, setGmailConnected] = useState(false);
   const [gmailEmail, setGmailEmail] = useState<string | null>(null);
   const [selectedProduct, setSelectedProduct] = useState("receivables_management");
@@ -75,13 +65,12 @@ export default function EmailAgent() {
   const [inputMode, setInputMode] = useState<"list" | "add" | "csv">("list");
   const [previewIndex, setPreviewIndex] = useState<number>(0);
   const [conversationStage, setConversationStage] = useState("not_contacted");
-  const [filterHasEmail, setFilterHasEmail] = useState<"any" | "yes" | "no">("any");
-  const [filterQuery, setFilterQuery] = useState("");
   const [replyMode, setReplyMode] = useState(false);
   const [threadSummary, setThreadSummary] = useState("");
-  const [optOutNote, setOptOutNote] = useState("");
+  const [optOutNote] = useState("");
   const [validateBeforeSend, setValidateBeforeSend] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
+  const [agentsApiUnreachableBanner, setAgentsApiUnreachableBanner] = useState(false);
   const toast = useToast();
 
   const nameRef = useRef<HTMLInputElement>(null);
@@ -89,58 +78,136 @@ export default function EmailAgent() {
   const companyRef = useRef<HTMLInputElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    loadData();
-  }, []);
-
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [p, prod, tmpl, gmail] = await Promise.all([
+      const settled = await Promise.allSettled([
         getSavedProspects(),
         getProducts(),
         getEmailTemplates(),
         getGmailStatus(),
       ]);
-      setProspects(p);
-      setProducts(prod);
-      setTemplates(tmpl);
-      setGmailConnected(gmail.connected);
-      setGmailEmail(gmail.email || null);
-      toast({ title: "Data loaded", variant: "success" });
+      const [pRes, prodRes, tmplRes, gmailRes] = settled;
+
+      if (pRes.status === "fulfilled") setProspects(pRes.value);
+      else setProspects([]);
+
+      let nextProducts = prodRes.status === "fulfilled" ? prodRes.value : [];
+      let nextTemplates = tmplRes.status === "fulfilled" ? tmplRes.value : [];
+      if (isAppDemoEnabled()) {
+        if (nextProducts.length === 0) nextProducts = DEMO_AGENT_PRODUCTS_FALLBACK;
+        if (nextTemplates.length === 0) nextTemplates = DEMO_AGENT_EMAIL_TEMPLATES_FALLBACK;
+      }
+      setProducts(nextProducts);
+      setTemplates(nextTemplates);
+
+      if (gmailRes.status === "fulfilled") {
+        setGmailConnected(gmailRes.value.connected);
+        setGmailEmail(gmailRes.value.email || null);
+      } else {
+        setGmailConnected(false);
+        setGmailEmail(null);
+      }
+
+      const failed = settled.filter((r) => r.status === "rejected");
+      const allFailed = failed.length === settled.length;
+      if (failed.length === 0) {
+        clearAgentsBannerDismissed();
+        setAgentsApiUnreachableBanner(false);
+      } else if (allFailed && isAppDemoEnabled() && !isAgentsBannerDismissedThisSession()) {
+        setAgentsApiUnreachableBanner(true);
+      } else {
+        setAgentsApiUnreachableBanner(false);
+        toast({
+          title: allFailed ? "Could not reach agents API" : "Some data could not load",
+          description:
+            "Start the Python agents server (e.g. npm run agents:dev or uvicorn on port 8000). Gmail and saved prospects need it.",
+          variant: "warning",
+        });
+      }
     } finally {
       setLoading(false);
     }
-  };
+  }, [toast]);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  useEffect(() => {
+    setSelectedProduct((k) => coerceAgentProductKey(k, products));
+  }, [products]);
+
+  useEffect(() => {
+    setSelectedTemplate((k) => coerceAgentEmailTemplateKey(k, templates));
+  }, [templates]);
+
+  const seedDemoProspects = useCallback(async () => {
+    setLoading(true);
+    try {
+      const r = await saveProspectsBulk(getDemoProspectBulkRows());
+      setProspects(await getSavedProspects());
+      toast({
+        title: "Sample prospects added",
+        description: `${r.created} new rows saved (${DEMO_PROSPECT_BULK_COUNT} in the demo batch).`,
+        variant: "success",
+      });
+    } catch (e: unknown) {
+      if (isAppDemoEnabled()) {
+        const { next, added } = mergeLocalDemoProspects(prospectsRef.current);
+        setProspects(next);
+        if (added === 0) {
+          toast({
+            title: "Sample prospects already in list",
+            variant: "info",
+          });
+        } else if (agentsApiUnreachableBanner) {
+          toast({
+            title: "Sample prospects added locally",
+            description:
+              "They appear in your list for this session only until the backend is running — the banner above has the fix.",
+            variant: "info",
+          });
+        } else {
+          toast({
+            title: "Sample prospects added (this browser only)",
+            description:
+              "The agents API is not running or returned an error, so these rows were not saved on the server. Run npm run agents:dev (or uvicorn on port 8000) to persist them.",
+            variant: "warning",
+          });
+        }
+      } else {
+        toast({
+          title: "Could not add sample prospects",
+          description:
+            e instanceof Error ? e.message : "Enable demo mode or start the agents API on port 8000.",
+          variant: "error",
+        });
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [toast, agentsApiUnreachableBanner]);
 
   const handleAddProspect = async () => {
     const name = nameRef.current?.value?.trim();
     const email = emailRef.current?.value?.trim();
-    if (!name || !email) return setError("Name and email are required");
+    if (!name || !email) { toast({ title: "Name and email are required", variant: "error" }); return; }
     try {
-      const saved = await saveProspect({
-        name,
-        email,
-        company: companyRef.current?.value?.trim(),
-        title: titleRef.current?.value?.trim(),
-        source: "manual",
-      });
+      const saved = await saveProspect({ name, email, company: companyRef.current?.value?.trim(), title: titleRef.current?.value?.trim(), source: "manual" });
       setProspects([saved, ...prospects]);
       setInputMode("list");
       toast({ title: "Prospect added", variant: "success" });
-    } catch (e: any) {
-      setError(e.message);
-      toast({ title: "Add failed", description: e.message, variant: "error" });
+    } catch (e: unknown) {
+      toast({ title: "Add failed", description: e instanceof Error ? e.message : "Unknown error", variant: "error" });
     }
   };
 
   const handleGenerate = async () => {
     const selected = prospects.filter(p => selectedIds.has(p.id) && p.email);
-    if (!selected.length) return setError("Select prospects with email addresses");
+    if (!selected.length) { toast({ title: "Select prospects with email addresses", variant: "warning" }); return; }
     setGenerating(true);
-    setError(null);
     const newDrafts: typeof drafts = [];
-
     for (const prospect of selected) {
       try {
         const output = await generateEmail({
@@ -154,20 +221,11 @@ export default function EmailAgent() {
           opt_out_note: optOutNote || undefined,
           validate_before_send: validateBeforeSend,
         });
-        newDrafts.push({
-          prospect,
-          draft: { to: prospect.email || "", subject: output.subject_line, body_text: output.body_text, body_html: output.body_html },
-          copied: false,
-        });
-      } catch (e: any) {
-        newDrafts.push({
-          prospect,
-          draft: { to: prospect.email || "", subject: "Error", body_text: e.message },
-          copied: false,
-        });
+        newDrafts.push({ prospect, draft: { to: prospect.email || "", subject: output.subject_line, body_text: output.body_text, body_html: output.body_html }, copied: false });
+      } catch (e: unknown) {
+        newDrafts.push({ prospect, draft: { to: prospect.email || "", subject: "Error", body_text: e instanceof Error ? e.message : "Unknown error" }, copied: false });
       }
     }
-
     setDrafts(newDrafts);
     setPreviewIndex(0);
     setGenerating(false);
@@ -175,14 +233,13 @@ export default function EmailAgent() {
   };
 
   const handleSendToGmail = async () => {
-    if (!gmailConnected) return setError("Connect Gmail first");
+    if (!gmailConnected) { toast({ title: "Connect Gmail first", variant: "warning" }); return; }
     setLoading(true);
     try {
       const result = await createGmailDrafts(drafts.map(d => d.draft).filter(d => d.to));
       toast({ title: "Gmail drafts created", description: `${result.created} drafts`, variant: "success" });
-    } catch (e: any) {
-      setError(e.message);
-      toast({ title: "Gmail error", description: e.message, variant: "error" });
+    } catch (e: unknown) {
+      toast({ title: "Gmail error", description: e instanceof Error ? e.message : "Unknown error", variant: "error" });
     } finally {
       setLoading(false);
     }
@@ -191,477 +248,303 @@ export default function EmailAgent() {
   const copyDraft = (idx: number) => {
     const d = drafts[idx].draft;
     navigator.clipboard.writeText(`Subject: ${d.subject}\n\n${d.body_text}`);
-    const u = [...drafts];
-    u[idx].copied = true;
-    setDrafts(u);
-  };
-
-  const copySubject = (idx: number) => {
-    const d = drafts[idx].draft;
-    navigator.clipboard.writeText(d.subject || "");
+    const u = [...drafts]; u[idx].copied = true; setDrafts(u);
   };
 
   const toggleSelect = (id: number) => {
     const s = new Set(selectedIds);
-    if (s.has(id)) s.delete(id);
-    else s.add(id);
+    if (s.has(id)) s.delete(id); else s.add(id);
     setSelectedIds(s);
   };
 
-  const filteredProspects = prospects.filter(p => {
-    const q = filterQuery.toLowerCase();
-    const matches = !q || [p.name, p.company, p.title, p.email].some(x => x?.toLowerCase().includes(q));
-    const has = !!p.email;
-    const ok = filterHasEmail === "any" ? true : filterHasEmail === "yes" ? has : !has;
-    return matches && ok;
-  });
-
   const currentDraft = drafts[previewIndex] || null;
 
+  if (loading && !prospects.length) {
+    return (
+      <div className="page-enter flex flex-col gap-6">
+        <Skeleton height={32} width={240} />
+        <div className="flex gap-5">
+          <div className="w-[45%] flex flex-col gap-4">
+            <Skeleton height={200} className="rounded-[var(--radius-lg)]" />
+            <Skeleton height={300} className="rounded-[var(--radius-lg)]" />
+          </div>
+          <Skeleton className="flex-1 rounded-[var(--radius-lg)]" height={500} />
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      {/* Header Row */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <div>
-          <h1 style={{ fontSize: 24, fontWeight: 700, color: "var(--text-primary)", margin: 0 }}>
-            Email Campaign Agent
-          </h1>
-          <p style={{ fontSize: 13, color: "var(--text-tertiary)", margin: "4px 0 0" }}>
-            Generate and send professional B2B emails
-          </p>
+    <div className="page-enter flex flex-col gap-5">
+      {/* Header */}
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div className="flex flex-col gap-2 min-w-0 max-w-xl">
+          <div>
+            <h1 className="text-2xl font-bold text-[var(--text-primary)]">Email Campaign Agent</h1>
+            <p className="text-sm text-[var(--text-tertiary)] mt-1">Generate and send professional B2B emails</p>
+          </div>
+          <DemoWorkspaceHint />
         </div>
         {gmailConnected ? (
-          <div style={{
-            display: "flex", alignItems: "center", gap: 10,
-            padding: "6px 14px", borderRadius: 8,
-            background: "rgba(16, 185, 129, 0.08)", border: "1px solid rgba(16, 185, 129, 0.2)",
-          }}>
-            <span style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--success)" }} />
-            <span style={{ fontSize: 13, fontWeight: 500, color: "var(--success)" }}>{gmailEmail}</span>
-            <button
-              onClick={() => disconnectGmail().then(() => { setGmailConnected(false); setGmailEmail(null); })}
-              style={{ fontSize: 11, color: "var(--danger)", background: "none", border: "none", cursor: "pointer" }}
-            >
+          <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-full bg-[var(--success-light)] text-[var(--success)] text-sm font-medium">
+            <Wifi size={14} />
+            <span>{gmailEmail}</span>
+            <button onClick={() => disconnectGmail().then(() => { setGmailConnected(false); setGmailEmail(null); })} className="text-[var(--danger)] text-[11px] hover:underline cursor-pointer bg-transparent border-none">
               Disconnect
             </button>
           </div>
         ) : (
-          <Button
-            onClick={async () => { const { auth_url } = await getGmailAuthUrl(); window.location.href = auth_url; }}
-            variant="primary"
-            size="sm"
-          >
-            Connect Gmail
+          <Button onClick={async () => { const { auth_url } = await getGmailAuthUrl(); window.location.href = auth_url; }} variant="primary" size="sm">
+            <WifiOff size={14} /> Connect Gmail
           </Button>
         )}
       </div>
 
-      {/* Alerts */}
-      {error && (
-        <div style={{
-          padding: "10px 14px", borderRadius: 8,
-          background: "rgba(239, 68, 68, 0.08)", border: "1px solid rgba(239, 68, 68, 0.2)",
-          color: "var(--danger)", fontSize: 13, display: "flex", justifyContent: "space-between", alignItems: "center",
-        }}>
-          {error}
-          <button onClick={() => setError(null)} style={{ background: "none", border: "none", color: "var(--danger)", cursor: "pointer", fontSize: 14 }}>x</button>
-        </div>
-      )}
-      {success && (
-        <div style={{
-          padding: "10px 14px", borderRadius: 8,
-          background: "rgba(16, 185, 129, 0.08)", border: "1px solid rgba(16, 185, 129, 0.2)",
-          color: "var(--success)", fontSize: 13,
-        }}>
-          {success}
-        </div>
+      {agentsApiUnreachableBanner && (
+        <Card hover={false} className="!p-4 bg-[var(--bg-input)] border-[var(--border-light)]">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <p className="text-sm text-[var(--text-secondary)]">
+              <span className="font-medium text-[var(--text-primary)]">Backend optional in demo.</span> The Python agents
+              service is not running — sample prospects and the rest of this page still work. For Gmail, saved prospects
+              to the server, and AI generation, run{" "}
+              <code className="text-xs bg-[var(--bg-card)] px-1 rounded border border-[var(--border-light)]">
+                npm run agents:dev
+              </code>
+              .
+            </p>
+            <div className="flex flex-wrap gap-2 shrink-0">
+              <Button type="button" variant="outline" size="sm" loading={loading} onClick={() => void loadData()}>
+                Retry
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  dismissAgentsBannerThisSession();
+                  setAgentsApiUnreachableBanner(false);
+                }}
+              >
+                Dismiss for this session
+              </Button>
+            </div>
+          </div>
+        </Card>
       )}
 
       {/* Split Layout */}
-      <div style={{ display: "flex", gap: 20, minHeight: 0 }}>
-        {/* Left Panel - 40% */}
-        <div style={{ width: "40%", flexShrink: 0, display: "flex", flexDirection: "column", gap: 16, overflowY: "auto", maxHeight: "calc(100vh - 180px)" }}>
+      <div className="flex flex-col lg:flex-row gap-5 min-h-0">
+        {/* Left Panel */}
+        <div className="lg:w-[45%] shrink-0 flex flex-col gap-4 overflow-y-auto max-h-[calc(100vh-200px)]">
           {/* Prospects */}
-          <div style={cardStyle}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
-              <span style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>
-                Prospects ({prospects.length})
-              </span>
-              <div style={{ display: "flex", gap: 4 }}>
-                {(["list", "add", "csv"] as const).map(m => (
-                  <button
-                    key={m}
-                    onClick={() => setInputMode(m)}
-                    style={{
-                      padding: "4px 10px", fontSize: 11, borderRadius: 6, cursor: "pointer",
-                      border: inputMode === m ? "none" : "1px solid var(--border-subtle)",
-                      background: inputMode === m ? "var(--gradient-accent)" : "var(--bg-secondary)",
-                      color: inputMode === m ? "#fff" : "var(--text-secondary)",
-                      fontWeight: 500,
-                    }}
+          <Card hover={false}>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <span className="text-sm font-semibold text-[var(--text-primary)]">Prospects ({prospects.length})</span>
+              <div className="flex flex-wrap items-center gap-2">
+                {isAppDemoEnabled() && inputMode === "list" && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="text-[11px] h-8"
+                    loading={loading}
+                    onClick={() => void seedDemoProspects()}
                   >
-                    {m === "list" ? "List" : m === "add" ? "Add" : "CSV"}
-                  </button>
-                ))}
+                    + {DEMO_PROSPECT_BULK_COUNT} sample prospects
+                  </Button>
+                )}
+                <Tabs
+                  tabs={[{ value: "list", label: "List" }, { value: "add", label: "Add" }, { value: "csv", label: "CSV" }]}
+                  value={inputMode}
+                  onChange={(v) => setInputMode(v as "list" | "add" | "csv")}
+                  variant="segment"
+                />
               </div>
             </div>
 
             {inputMode === "list" && prospects.length > 0 && (
-              <>
-                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: 11, color: "var(--text-tertiary)", marginBottom: 8 }}>
-                  <span>{selectedIds.size} selected</span>
-                  <button
-                    onClick={() => setSelectedIds(new Set(prospects.filter(p => p.email).map(p => p.id)))}
-                    style={{ background: "none", border: "none", color: "var(--accent-primary)", cursor: "pointer", fontSize: 11 }}
-                  >
-                    All with email
-                  </button>
-                  <input
-                    value={filterQuery}
-                    onChange={(e) => setFilterQuery(e.target.value)}
-                    placeholder="Filter..."
-                    style={{ ...inputStyle, marginLeft: "auto", width: 120, padding: "4px 8px", fontSize: 11 }}
-                  />
-                  <select
-                    value={filterHasEmail}
-                    onChange={(e) => setFilterHasEmail(e.target.value as any)}
-                    style={{ ...inputStyle, width: "auto", padding: "4px 8px", fontSize: 11 }}
-                  >
-                    <option value="any">Any email</option>
-                    <option value="yes">Has email</option>
-                    <option value="no">No email</option>
-                  </select>
-                </div>
-                <div style={{ border: "1px solid var(--border-subtle)", borderRadius: 8, maxHeight: 180, overflowY: "auto" }}>
-                  {filteredProspects.map(p => (
-                    <div
-                      key={p.id}
-                      onClick={() => p.email && toggleSelect(p.id)}
-                      style={{
-                        display: "flex", alignItems: "center", gap: 10, padding: "8px 10px",
-                        borderBottom: "1px solid var(--border-subtle)", cursor: p.email ? "pointer" : "default",
-                        background: selectedIds.has(p.id) ? "var(--accent-subtle)" : "transparent",
-                        opacity: p.email ? 1 : 0.5,
-                        transition: "background 150ms",
-                      }}
-                    >
-                      <input type="checkbox" checked={selectedIds.has(p.id)} disabled={!p.email} readOnly style={{ accentColor: "var(--accent-primary)" }} />
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 13, fontWeight: 500, color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</div>
-                        <div style={{ fontSize: 11, color: "var(--text-tertiary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.email || "No email"}</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </>
+              <ProspectList
+                prospects={prospects}
+                selectedIds={selectedIds}
+                onToggle={toggleSelect}
+                onSelectAll={() => setSelectedIds(new Set(prospects.filter(p => p.email).map(p => p.id)))}
+                onSelectNone={() => setSelectedIds(new Set())}
+                filterField="email"
+                disabledWithout="email"
+              />
             )}
-
-            {inputMode === "list" && prospects.length === 0 && (
-              <div style={{ textAlign: "center", padding: "24px 0", color: "var(--text-tertiary)", fontSize: 13 }}>
-                No prospects yet. Add manually or upload CSV.
+            {inputMode === "list" && !prospects.length && (
+              <div className="flex flex-col items-center gap-3 py-8 text-[13px] text-[var(--text-tertiary)]">
+                <span>No prospects yet. Add manually, upload CSV, or use sample prospects above.</span>
+                {isAppDemoEnabled() && (
+                  <Button type="button" variant="secondary" size="sm" loading={loading} onClick={() => void seedDemoProspects()}>
+                    Load {DEMO_PROSPECT_BULK_COUNT} sample prospects
+                  </Button>
+                )}
               </div>
             )}
-
             {inputMode === "add" && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                  <div>
-                    <label style={labelStyle}>Name *</label>
-                    <input ref={nameRef} style={inputStyle} />
-                  </div>
-                  <div>
-                    <label style={labelStyle}>Email *</label>
-                    <input ref={emailRef} type="email" style={inputStyle} />
-                  </div>
-                  <div>
-                    <label style={labelStyle}>Company</label>
-                    <input ref={companyRef} style={inputStyle} />
-                  </div>
-                  <div>
-                    <label style={labelStyle}>Title</label>
-                    <input ref={titleRef} style={inputStyle} />
-                  </div>
+              <div className="flex flex-col gap-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <Input ref={nameRef} label="Name *" placeholder="John Smith" />
+                  <Input ref={emailRef} label="Email *" type="email" placeholder="john@acme.com" />
+                  <Input ref={companyRef} label="Company" placeholder="Acme Corp" />
+                  <Input ref={titleRef} label="Title" placeholder="VP Sales" />
                 </div>
-                <div style={{ display: "flex", gap: 8 }}>
+                <div className="flex gap-2">
                   <Button onClick={handleAddProspect} variant="primary" size="sm">Save</Button>
                   <Button onClick={() => setInputMode("list")} variant="secondary" size="sm">Cancel</Button>
                 </div>
               </div>
             )}
-
             {inputMode === "csv" && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <input
-                  type="file"
-                  accept=".csv"
-                  onChange={async (e) => {
-                    const f = e.target.files?.[0];
-                    if (!f) return;
-                    try {
-                      const r = await uploadCSV(f);
-                      if (r.prospects?.length) {
-                        await saveProspectsBulk(r.prospects.map(p => ({ ...p, source: "csv" })));
-                        setProspects(await getSavedProspects());
-                        setSuccess(`Imported ${r.prospects.length}`);
-                        setInputMode("list");
-                      }
-                    } catch (err: any) {
-                      setError(err.message);
-                    }
-                  }}
-                  style={{ fontSize: 13, color: "var(--text-secondary)" }}
-                />
-                <p style={{ fontSize: 11, color: "var(--text-tertiary)", margin: 0 }}>CSV must include: name, email columns</p>
-              </div>
+              <CSVUpload
+                onUpload={async (f) => {
+                  const r = await uploadCSV(f);
+                  if (r.prospects?.length) {
+                    await saveProspectsBulk(r.prospects.map(p => ({ ...p, source: "csv" })));
+                    setProspects(await getSavedProspects());
+                    toast({ title: `Imported ${r.prospects.length} prospects`, variant: "success" });
+                    setInputMode("list");
+                  }
+                }}
+              />
             )}
-          </div>
+          </Card>
 
           {/* Settings */}
-          <div style={cardStyle}>
-            <span style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)", display: "block", marginBottom: 12 }}>
-              Email Settings
-            </span>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-              <div>
-                <label style={labelStyle}>Product</label>
-                <select value={selectedProduct} onChange={e => setSelectedProduct(e.target.value)} style={inputStyle}>
-                  {products.map(p => <option key={p.key} value={p.key}>{p.name}</option>)}
-                </select>
-              </div>
-              <div>
-                <label style={labelStyle}>Template</label>
-                <select value={selectedTemplate} onChange={e => setSelectedTemplate(e.target.value)} style={inputStyle}>
-                  {templates.map(t => <option key={t.key} value={t.key}>{t.name}</option>)}
-                </select>
-              </div>
+          <Card hover={false}>
+            <span className="text-sm font-semibold text-[var(--text-primary)] block mb-3">Email Settings</span>
+            <div className="grid grid-cols-2 gap-3">
+              <Select
+                label="Product"
+                options={products.map(p => ({ value: p.key, label: p.name }))}
+                value={selectedProduct}
+                onChange={setSelectedProduct}
+              />
+              <Select
+                label="Template"
+                options={templates.map(t => ({ value: t.key, label: t.name }))}
+                value={selectedTemplate}
+                onChange={setSelectedTemplate}
+              />
             </div>
-            <div style={{ marginTop: 10 }}>
-              <label style={labelStyle}>Conversation Stage</label>
-              <select value={conversationStage} onChange={e => setConversationStage(e.target.value)} style={inputStyle}>
-                <option value="not_contacted">Not contacted</option>
-                <option value="follow_up">Follow-up</option>
-                <option value="reengage">Re-engage</option>
-              </select>
+            <div className="mt-3">
+              <Select
+                label="Conversation Stage"
+                options={[
+                  { value: "not_contacted", label: "Not contacted" },
+                  { value: "follow_up", label: "Follow-up" },
+                  { value: "reengage", label: "Re-engage" },
+                ]}
+                value={conversationStage}
+                onChange={setConversationStage}
+              />
             </div>
 
-            <div style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 8 }}>
-              <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: "var(--text-secondary)", cursor: "pointer" }}>
-                <input
-                  type="checkbox"
-                  checked={replyMode}
-                  onChange={(e) => setReplyMode(e.target.checked)}
-                  style={{ accentColor: "var(--accent-primary)" }}
-                />
+            <div className="mt-3 flex items-center gap-6">
+              <label className="flex items-center gap-2 text-[13px] text-[var(--text-secondary)] cursor-pointer">
+                <input type="checkbox" checked={replyMode} onChange={(e) => setReplyMode(e.target.checked)} className="accent-[var(--accent-primary)]" />
                 Reply mode
+              </label>
+              <label className="flex items-center gap-2 text-[13px] text-[var(--text-secondary)] cursor-pointer">
+                <input type="checkbox" checked={validateBeforeSend} onChange={(e) => setValidateBeforeSend(e.target.checked)} className="accent-[var(--accent-primary)]" />
+                Validate before send
               </label>
             </div>
 
             {replyMode && (
-              <div style={{ marginTop: 8 }}>
-                <label style={labelStyle}>Last thread summary</label>
-                <textarea
-                  value={threadSummary}
-                  onChange={e => setThreadSummary(e.target.value)}
-                  rows={3}
-                  placeholder="Paste the customer's reply or summarize the latest thread..."
-                  style={{ ...inputStyle, resize: "none" }}
-                />
+              <div className="mt-3">
+                <label className="text-xs font-medium text-[var(--text-primary)] block mb-1">Last thread summary</label>
+                <textarea value={threadSummary} onChange={e => setThreadSummary(e.target.value)} rows={3} placeholder="Paste the customer's reply or summarize..." className="w-full bg-[var(--bg-input)] border border-transparent rounded-[var(--radius-md)] px-3 py-2 text-sm text-[var(--text-primary)] resize-none focus:outline-none focus:border-[var(--border-input-focus)] focus:ring-3 focus:ring-[var(--accent-primary-subtle)]" />
               </div>
             )}
 
-            <div style={{ marginTop: 10, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-              <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--text-secondary)", cursor: "pointer" }}>
-                <input
-                  type="checkbox"
-                  checked={validateBeforeSend}
-                  onChange={(e) => setValidateBeforeSend(e.target.checked)}
-                  style={{ accentColor: "var(--accent-primary)" }}
-                />
-                Validate before send
-              </label>
-              <div>
-                <label style={labelStyle}>Opt-out note</label>
-                <textarea
-                  value={optOutNote}
-                  onChange={(e) => setOptOutNote(e.target.value)}
-                  rows={2}
-                  placeholder={'e.g., "If you prefer not to hear from me..."'}
-                  style={{ ...inputStyle, resize: "none" }}
-                />
-              </div>
+            <div className="mt-3">
+              <label className="text-xs font-medium text-[var(--text-primary)] block mb-1">Custom Context</label>
+              <textarea value={customContext} onChange={e => setCustomContext(e.target.value)} rows={2} placeholder="Specific talking points..." className="w-full bg-[var(--bg-input)] border border-transparent rounded-[var(--radius-md)] px-3 py-2 text-sm text-[var(--text-primary)] resize-none focus:outline-none focus:border-[var(--border-input-focus)] focus:ring-3 focus:ring-[var(--accent-primary-subtle)]" />
             </div>
 
-            <div style={{ marginTop: 10 }}>
-              <label style={labelStyle}>Custom Context</label>
-              <textarea
-                value={customContext}
-                onChange={e => setCustomContext(e.target.value)}
-                rows={2}
-                placeholder="Specific talking points..."
-                style={{ ...inputStyle, resize: "none" }}
-              />
-            </div>
+            <Button onClick={handleGenerate} disabled={generating || selectedIds.size === 0} loading={generating} variant="primary" className="w-full h-12 mt-4">
+              {generating ? "Generating..." : `Generate ${selectedIds.size} Email${selectedIds.size !== 1 ? "s" : ""}`}
+            </Button>
+          </Card>
 
-            <div style={{ marginTop: 14 }}>
-              <Button
-                onClick={handleGenerate}
-                disabled={generating || selectedIds.size === 0}
-                loading={generating}
-                variant="primary"
-                size="lg"
-                style={{ width: "100%" }}
-              >
-                {generating ? "Generating..." : `Generate ${selectedIds.size} Email${selectedIds.size !== 1 ? "s" : ""}`}
-              </Button>
-            </div>
-          </div>
-
-          {/* Context Used (collapsible) */}
-          <div style={cardStyle}>
-            <button
-              onClick={() => setContextOpen(!contextOpen)}
-              style={{
-                background: "none", border: "none", cursor: "pointer", width: "100%",
-                display: "flex", alignItems: "center", justifyContent: "space-between",
-                color: "var(--text-secondary)", fontSize: 13, fontWeight: 500, padding: 0,
-              }}
-            >
+          {/* Context collapsible */}
+          <Card hover={false}>
+            <button onClick={() => setContextOpen(!contextOpen)} className="w-full flex items-center justify-between text-sm font-medium text-[var(--text-secondary)] cursor-pointer bg-transparent border-none p-0">
               <span>Context Used</span>
-              <span style={{ fontSize: 11, transform: contextOpen ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 200ms" }}>
-                &#9660;
-              </span>
+              <ChevronDown size={16} className={`transition-transform duration-200 ${contextOpen ? "rotate-180" : ""}`} />
             </button>
             {contextOpen && (
-              <div style={{ marginTop: 10, fontSize: 12, color: "var(--text-tertiary)", lineHeight: 1.6 }}>
-                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span style={{ color: "var(--text-secondary)" }}>Product</span>
-                    <span>{products.find(p => p.key === selectedProduct)?.name || selectedProduct}</span>
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span style={{ color: "var(--text-secondary)" }}>Template</span>
-                    <span>{templates.find(t => t.key === selectedTemplate)?.name || selectedTemplate}</span>
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span style={{ color: "var(--text-secondary)" }}>Stage</span>
-                    <span>{conversationStage.replace(/_/g, " ")}</span>
-                  </div>
-                  {replyMode && threadSummary && (
-                    <div>
-                      <span style={{ color: "var(--text-secondary)" }}>Thread Summary</span>
-                      <p style={{ margin: "4px 0 0", fontSize: 11, fontStyle: "italic", color: "var(--text-tertiary)" }}>
-                        {threadSummary.length > 120 ? threadSummary.slice(0, 120) + "..." : threadSummary}
-                      </p>
-                    </div>
-                  )}
-                  {customContext && (
-                    <div>
-                      <span style={{ color: "var(--text-secondary)" }}>Custom Context</span>
-                      <p style={{ margin: "4px 0 0", fontSize: 11, fontStyle: "italic", color: "var(--text-tertiary)" }}>
-                        {customContext.length > 120 ? customContext.slice(0, 120) + "..." : customContext}
-                      </p>
-                    </div>
-                  )}
-                  {drafts.length > 0 && (
-                    <div style={{ display: "flex", justifyContent: "space-between" }}>
-                      <span style={{ color: "var(--text-secondary)" }}>Prospects Used</span>
-                      <span>{drafts.length}</span>
-                    </div>
-                  )}
-                </div>
+              <div className="mt-3 text-xs text-[var(--text-tertiary)] space-y-1.5">
+                <div className="flex justify-between"><span className="text-[var(--text-secondary)]">Product</span><span>{products.find(p => p.key === selectedProduct)?.name || selectedProduct}</span></div>
+                <div className="flex justify-between"><span className="text-[var(--text-secondary)]">Template</span><span>{templates.find(t => t.key === selectedTemplate)?.name || selectedTemplate}</span></div>
+                <div className="flex justify-between"><span className="text-[var(--text-secondary)]">Stage</span><span>{conversationStage.replace(/_/g, " ")}</span></div>
               </div>
             )}
-          </div>
+          </Card>
         </div>
 
-        {/* Right Panel - 60% */}
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", ...panelStyle, overflow: "hidden" }}>
-          {/* Preview Header */}
-          <div style={{
-            padding: "12px 18px", borderBottom: "1px solid var(--border-subtle)",
-            display: "flex", alignItems: "center", justifyContent: "space-between",
-            background: "var(--bg-tertiary)",
-          }}>
-            <span style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>
+        {/* Right Panel - Preview */}
+        <Card hover={false} className="flex-1 flex flex-col !p-0 overflow-hidden">
+          <div className="flex items-center justify-between px-5 py-3 border-b border-[var(--border-light)]">
+            <span className="text-sm font-semibold text-[var(--text-primary)]">
               Email Preview {drafts.length > 0 ? `(${previewIndex + 1} of ${drafts.length})` : ""}
             </span>
-            <div style={{ display: "flex", gap: 6 }}>
-              {drafts.length > 0 && gmailConnected && (
-                <Button onClick={handleSendToGmail} disabled={loading} loading={loading} variant="primary" size="sm">
-                  Send to Gmail Draft
-                </Button>
-              )}
-            </div>
+            {drafts.length > 0 && gmailConnected && (
+              <Button onClick={handleSendToGmail} disabled={loading} loading={loading} variant="primary" size="sm">
+                <Send size={14} /> Gmail Draft
+              </Button>
+            )}
           </div>
 
           {drafts.length === 0 ? (
-            <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "var(--text-tertiary)" }}>
-              <div style={{ fontSize: 40, marginBottom: 12, opacity: 0.3 }}>&#9993;</div>
-              <p style={{ fontSize: 14, fontWeight: 500, margin: 0 }}>No emails generated yet</p>
-              <p style={{ fontSize: 12, margin: "4px 0 0" }}>Select prospects and click Generate</p>
+            <div className="flex-1 flex flex-col items-center justify-center text-[var(--text-tertiary)] py-16">
+              <div className="w-16 h-16 rounded-full bg-[var(--accent-primary-light)] flex items-center justify-center mb-4">
+                <Mail size={28} className="text-[var(--accent-primary)]" />
+              </div>
+              <p className="text-sm font-medium">No emails generated yet</p>
+              <p className="text-xs mt-1">Select prospects and click Generate</p>
             </div>
           ) : (
-            <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-              {/* Draft Tabs */}
-              <div style={{ display: "flex", overflowX: "auto", borderBottom: "1px solid var(--border-subtle)", flexShrink: 0 }}>
+            <div className="flex-1 flex flex-col overflow-hidden">
+              {/* Draft tabs */}
+              <div className="flex overflow-x-auto border-b border-[var(--border-light)] shrink-0">
                 {drafts.map((item, i) => (
-                  <button
-                    key={i}
-                    onClick={() => setPreviewIndex(i)}
-                    style={{
-                      padding: "8px 14px", fontSize: 12, fontWeight: 500, cursor: "pointer",
-                      border: "none", borderBottom: previewIndex === i ? "2px solid var(--accent-primary)" : "2px solid transparent",
-                      background: previewIndex === i ? "var(--bg-tertiary)" : "transparent",
-                      color: previewIndex === i ? "var(--text-primary)" : "var(--text-tertiary)",
-                      whiteSpace: "nowrap",
-                      transition: "all 150ms",
-                    }}
-                  >
+                  <button key={i} onClick={() => setPreviewIndex(i)} className={`px-4 py-2.5 text-xs font-medium whitespace-nowrap border-b-2 transition-colors cursor-pointer bg-transparent border-x-0 border-t-0 ${previewIndex === i ? "border-b-[var(--accent-primary)] text-[var(--accent-primary)]" : "border-b-transparent text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"}`}>
                     {item.prospect.name}
                   </button>
                 ))}
               </div>
 
-              {/* Email Content */}
               {currentDraft && (
-                <div style={{ flex: 1, overflowY: "auto", padding: 20 }}>
-                  {/* Email Envelope */}
-                  <div style={{
-                    background: "var(--bg-tertiary)", borderRadius: 10, border: "1px solid var(--border-subtle)",
-                    overflow: "hidden",
-                  }}>
-                    {/* To / Subject Header */}
-                    <div style={{ padding: "14px 18px", borderBottom: "1px solid var(--border-subtle)", background: "var(--bg-elevated)" }}>
-                      <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 6 }}>
-                        <span style={{ fontSize: 11, fontWeight: 600, color: "var(--text-tertiary)", width: 30 }}>To</span>
-                        <span style={{ fontSize: 13, color: "var(--text-primary)" }}>{currentDraft.draft.to}</span>
+                <div className="flex-1 overflow-y-auto p-5">
+                  <div className="bg-[var(--bg-input)] rounded-[var(--radius-lg)] overflow-hidden border border-[var(--border-light)]">
+                    <div className="px-5 py-3 border-b border-[var(--border-light)] bg-[var(--bg-card)] space-y-1.5">
+                      <div className="flex gap-2 items-center text-[13px]">
+                        <span className="text-[11px] font-semibold text-[var(--text-tertiary)] w-8">To</span>
+                        <span className="text-[var(--text-primary)]">{currentDraft.draft.to}</span>
                       </div>
-                      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                        <span style={{ fontSize: 11, fontWeight: 600, color: "var(--text-tertiary)", width: 30 }}>Subj</span>
-                        <span style={{ fontSize: 13, fontWeight: 600, color: "var(--text-primary)" }}>{currentDraft.draft.subject}</span>
+                      <div className="flex gap-2 items-center text-[13px]">
+                        <span className="text-[11px] font-semibold text-[var(--text-tertiary)] w-8">Subj</span>
+                        <span className="font-semibold text-[var(--text-primary)]">{currentDraft.draft.subject}</span>
                       </div>
                     </div>
-
-                    {/* Body */}
-                    <div style={{ padding: "18px 18px 24px", fontSize: 13, lineHeight: 1.7, color: "var(--text-secondary)", whiteSpace: "pre-wrap" }}>
+                    <div className="p-5 text-[13px] leading-relaxed text-[var(--text-secondary)] whitespace-pre-wrap">
                       {currentDraft.draft.body_text}
                     </div>
                   </div>
 
-                  {/* Stats & Actions */}
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 14 }}>
-                    <div style={{ fontSize: 11, color: "var(--text-tertiary)", display: "flex", gap: 14 }}>
-                      <span>Subject: {currentDraft.draft.subject?.length ?? 0} chars {(currentDraft.draft.subject?.length ?? 0) > 72 ? " (long)" : ""}</span>
-                      <span>Body: {currentDraft.draft.body_text?.length ?? 0} chars {(currentDraft.draft.body_text?.length ?? 0) > 1200 ? " (long)" : ""}</span>
+                  <div className="flex items-center justify-between mt-4">
+                    <div className="text-[11px] text-[var(--text-tertiary)] flex gap-4">
+                      <span>Subject: {currentDraft.draft.subject?.length ?? 0} chars</span>
+                      <span>Body: {currentDraft.draft.body_text?.length ?? 0} chars</span>
                     </div>
-                    <div style={{ display: "flex", gap: 6 }}>
-                      <Button onClick={() => copySubject(previewIndex)} variant="ghost" size="sm">Copy Subject</Button>
-                      <Button
-                        onClick={() => copyDraft(previewIndex)}
-                        variant="secondary"
-                        size="sm"
-                      >
-                        {currentDraft.copied ? "Copied" : "Copy Email"}
+                    <div className="flex gap-2">
+                      <Button onClick={() => { handleGenerate(); }} variant="ghost" size="sm"><RefreshCw size={14} /> Regenerate</Button>
+                      <Button onClick={() => copyDraft(previewIndex)} variant="secondary" size="sm">
+                        <Copy size={14} /> {currentDraft.copied ? "Copied" : "Copy"}
                       </Button>
                     </div>
                   </div>
@@ -669,7 +552,7 @@ export default function EmailAgent() {
               )}
             </div>
           )}
-        </div>
+        </Card>
       </div>
     </div>
   );

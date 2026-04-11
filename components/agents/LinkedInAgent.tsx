@@ -1,6 +1,25 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
+import { DemoWorkspaceHint } from "@/components/demo/DemoWorkspaceHint";
+import { isAppDemoEnabled } from "@/lib/demo/app-demo";
+import {
+  clearAgentsBannerDismissed,
+  dismissAgentsBannerThisSession,
+  isAgentsBannerDismissedThisSession,
+} from "@/lib/demo/agents-banner-session";
+import {
+  DEMO_AGENT_LINKEDIN_TEMPLATES_FALLBACK,
+  DEMO_AGENT_PRODUCTS_FALLBACK,
+  coerceAgentLinkedInTemplateKey,
+  coerceAgentProductKey,
+} from "@/lib/demo/agent-catalog-fallback";
+import {
+  DEMO_PROSPECT_BULK_COUNT,
+  getDemoProspectBulkRows,
+  isClientOnlyDemoProspectId,
+  mergeLocalDemoProspects,
+} from "@/lib/demo/workspace-samples";
 import {
   generateLinkedInDM,
   uploadCSV,
@@ -12,48 +31,22 @@ import {
   deleteAllSavedProspects,
   getProducts,
   getLinkedInTemplates,
-  type LinkedInDMInput,
   type SavedProspect,
   type Product,
   type Template,
 } from "@/lib/api/agents";
 import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
+import { Select } from "@/components/ui/Select";
+import { Tabs } from "@/components/ui/Tabs";
+import { Modal } from "@/components/ui/Modal";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toaster";
-
-const inputStyle: React.CSSProperties = {
-  width: "100%",
-  background: "var(--bg-secondary)",
-  border: "1px solid var(--border-subtle)",
-  borderRadius: 8,
-  padding: "8px 12px",
-  color: "var(--text-primary)",
-  fontSize: 13,
-  outline: "none",
-};
-
-const labelStyle: React.CSSProperties = {
-  display: "block",
-  fontSize: 11,
-  fontWeight: 500,
-  color: "var(--text-tertiary)",
-  marginBottom: 4,
-  textTransform: "uppercase" as const,
-  letterSpacing: "0.05em",
-};
-
-const cardStyle: React.CSSProperties = {
-  background: "var(--bg-tertiary)",
-  borderRadius: 10,
-  border: "1px solid var(--border-subtle)",
-  padding: 16,
-};
-
-const panelStyle: React.CSSProperties = {
-  background: "var(--bg-secondary)",
-  borderRadius: 12,
-  border: "1px solid var(--border-subtle)",
-};
+import { ProspectList } from "./shared/ProspectList";
+import { CSVUpload } from "./shared/CSVUpload";
+import { Copy, MessageSquare, Trash2 } from "lucide-react";
+import clsx from "clsx";
 
 function charCountColor(len: number): string {
   if (len <= 250) return "var(--success)";
@@ -63,6 +56,8 @@ function charCountColor(len: number): string {
 
 export default function LinkedInAgent() {
   const [prospects, setProspects] = useState<SavedProspect[]>([]);
+  const prospectsRef = useRef<SavedProspect[]>([]);
+  prospectsRef.current = prospects;
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [products, setProducts] = useState<Product[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
@@ -70,16 +65,13 @@ export default function LinkedInAgent() {
   const [generating, setGenerating] = useState(false);
   const [messages, setMessages] = useState<Array<{ prospect: SavedProspect; message: string; copied: boolean }>>([]);
   const [selectedMessage, setSelectedMessage] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
   const [selectedProduct, setSelectedProduct] = useState("receivables_management");
   const [selectedTemplate, setSelectedTemplate] = useState("custom");
   const [customContext, setCustomContext] = useState("");
   const [inputMode, setInputMode] = useState<"list" | "add" | "csv">("list");
   const [conversationStage, setConversationStage] = useState("not_contacted");
-  const [filterQuery, setFilterQuery] = useState("");
-  const [filterHasLinkedIn, setFilterHasLinkedIn] = useState<"any" | "yes" | "no">("any");
-  const copyAllRef = useRef<HTMLButtonElement>(null);
+  const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [agentsApiUnreachableBanner, setAgentsApiUnreachableBanner] = useState(false);
   const toast = useToast();
 
   const nameRef = useRef<HTMLInputElement>(null);
@@ -88,55 +80,121 @@ export default function LinkedInAgent() {
   const industryRef = useRef<HTMLInputElement>(null);
   const linkedinRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    loadData();
-  }, []);
-
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [p, prod, tmpl] = await Promise.all([getSavedProspects(), getProducts(), getLinkedInTemplates()]);
-      setProspects(p);
-      setProducts(prod);
-      setTemplates(tmpl);
+      const settled = await Promise.allSettled([getSavedProspects(), getProducts(), getLinkedInTemplates()]);
+      const [pRes, prodRes, tmplRes] = settled;
+
+      if (pRes.status === "fulfilled") setProspects(pRes.value);
+      else setProspects([]);
+
+      let nextProducts = prodRes.status === "fulfilled" ? prodRes.value : [];
+      let nextTemplates = tmplRes.status === "fulfilled" ? tmplRes.value : [];
+      if (isAppDemoEnabled()) {
+        if (nextProducts.length === 0) nextProducts = DEMO_AGENT_PRODUCTS_FALLBACK;
+        if (nextTemplates.length === 0) nextTemplates = DEMO_AGENT_LINKEDIN_TEMPLATES_FALLBACK;
+      }
+      setProducts(nextProducts);
+      setTemplates(nextTemplates);
+
+      const failed = settled.filter((r) => r.status === "rejected");
+      const allFailed = failed.length === settled.length;
+      if (failed.length === 0) {
+        clearAgentsBannerDismissed();
+        setAgentsApiUnreachableBanner(false);
+      } else if (allFailed && isAppDemoEnabled() && !isAgentsBannerDismissedThisSession()) {
+        setAgentsApiUnreachableBanner(true);
+      } else {
+        setAgentsApiUnreachableBanner(false);
+        toast({
+          title: allFailed ? "Could not reach agents API" : "Some data could not load",
+          description: "Start the Python agents server (e.g. npm run agents:dev or uvicorn on port 8000).",
+          variant: "warning",
+        });
+      }
     } finally {
       setLoading(false);
     }
-  };
+  }, [toast]);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  useEffect(() => {
+    setSelectedProduct((k) => coerceAgentProductKey(k, products));
+  }, [products]);
+
+  useEffect(() => {
+    setSelectedTemplate((k) => coerceAgentLinkedInTemplateKey(k, templates));
+  }, [templates]);
+
+  const seedDemoProspects = useCallback(async () => {
+    setLoading(true);
+    try {
+      const r = await saveProspectsBulk(getDemoProspectBulkRows());
+      setProspects(await getSavedProspects());
+      toast({
+        title: "Sample prospects added",
+        description: `${r.created} new rows saved (${DEMO_PROSPECT_BULK_COUNT} in the demo batch).`,
+        variant: "success",
+      });
+    } catch (e: unknown) {
+      if (isAppDemoEnabled()) {
+        const { next, added } = mergeLocalDemoProspects(prospectsRef.current);
+        setProspects(next);
+        if (added === 0) {
+          toast({ title: "Sample prospects already in list", variant: "info" });
+        } else if (agentsApiUnreachableBanner) {
+          toast({
+            title: "Sample prospects added locally",
+            description:
+              "They appear in your list for this session only until the backend is running — the banner above has the fix.",
+            variant: "info",
+          });
+        } else {
+          toast({
+            title: "Sample prospects added (this browser only)",
+            description:
+              "The agents API is not running or returned an error, so these rows were not saved on the server. Run npm run agents:dev (or uvicorn on port 8000) to persist them.",
+            variant: "warning",
+          });
+        }
+      } else {
+        toast({
+          title: "Could not add sample prospects",
+          description:
+            e instanceof Error ? e.message : "Enable demo mode or start the agents API on port 8000.",
+          variant: "error",
+        });
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [toast, agentsApiUnreachableBanner]);
 
   const handleAddProspect = async () => {
     const name = nameRef.current?.value?.trim();
-    if (!name) return setError("Name is required");
+    if (!name) { toast({ title: "Name is required", variant: "error" }); return; }
     try {
       const saved = await saveProspect({
-        name,
-        title: titleRef.current?.value?.trim(),
-        company: companyRef.current?.value?.trim(),
-        industry: industryRef.current?.value?.trim(),
-        linkedin_url: linkedinRef.current?.value?.trim(),
-        source: "manual",
+        name, title: titleRef.current?.value?.trim(), company: companyRef.current?.value?.trim(),
+        industry: industryRef.current?.value?.trim(), linkedin_url: linkedinRef.current?.value?.trim(), source: "manual",
       });
       setProspects([saved, ...prospects]);
       setInputMode("list");
       toast({ title: "Prospect added", variant: "success" });
-      if (nameRef.current) nameRef.current.value = "";
-      if (titleRef.current) titleRef.current.value = "";
-      if (companyRef.current) companyRef.current.value = "";
-      if (industryRef.current) industryRef.current.value = "";
-      if (linkedinRef.current) linkedinRef.current.value = "";
-    } catch (e: any) {
-      setError(e.message);
-      toast({ title: "Add failed", description: e.message, variant: "error" });
+    } catch (e: unknown) {
+      toast({ title: "Add failed", description: e instanceof Error ? e.message : "Unknown error", variant: "error" });
     }
   };
 
   const handleGenerate = async () => {
     const selected = prospects.filter(p => selectedIds.has(p.id));
-    if (!selected.length) return setError("Select prospects first");
+    if (!selected.length) { toast({ title: "Select prospects first", variant: "warning" }); return; }
     setGenerating(true);
-    setError(null);
     const msgs: typeof messages = [];
-
     for (const prospect of selected) {
       try {
         const output = await generateLinkedInDM({
@@ -148,11 +206,10 @@ export default function LinkedInAgent() {
           custom_message: customContext || undefined,
         });
         msgs.push({ prospect, message: output.message_text, copied: false });
-      } catch (e: any) {
-        msgs.push({ prospect, message: `Error: ${e.message}`, copied: false });
+      } catch (e: unknown) {
+        msgs.push({ prospect, message: `Error: ${e instanceof Error ? e.message : "Unknown error"}`, copied: false });
       }
     }
-
     setMessages(msgs);
     setSelectedMessage(msgs.length ? 0 : null);
     setGenerating(false);
@@ -161,425 +218,276 @@ export default function LinkedInAgent() {
 
   const copyMessage = (idx: number) => {
     navigator.clipboard.writeText(messages[idx].message);
-    const u = [...messages];
-    u[idx].copied = true;
-    setMessages(u);
+    const u = [...messages]; u[idx].copied = true; setMessages(u);
   };
 
   const copyAllMessages = () => {
     if (!messages.length) return;
-    const text = messages
-      .map((m, i) => `${i + 1}. ${m.prospect.name}${m.prospect.company ? " @ " + m.prospect.company : ""}\n${m.message}`)
-      .join("\n\n---\n\n");
+    const text = messages.map((m, i) => `${i + 1}. ${m.prospect.name}${m.prospect.company ? " @ " + m.prospect.company : ""}\n${m.message}`).join("\n\n---\n\n");
     navigator.clipboard.writeText(text);
-    setSuccess("All messages copied");
-    setTimeout(() => setSuccess(null), 2000);
+    toast({ title: "All messages copied", variant: "success" });
   };
 
   const toggleSelect = (id: number) => {
     const s = new Set(selectedIds);
-    if (s.has(id)) s.delete(id);
-    else s.add(id);
+    if (s.has(id)) s.delete(id); else s.add(id);
     setSelectedIds(s);
   };
-
-  const filteredProspects = prospects.filter(p => {
-    const q = filterQuery.toLowerCase();
-    const matches = !q || [p.name, p.title, p.company].some(x => x?.toLowerCase().includes(q));
-    const ln = !!p.linkedin_url;
-    const lnOk = filterHasLinkedIn === "any" ? true : filterHasLinkedIn === "yes" ? ln : !ln;
-    return matches && lnOk;
-  });
 
   const currentMsg = selectedMessage !== null ? messages[selectedMessage] : null;
   const currentCharCount = currentMsg?.message.length ?? 0;
 
+  if (loading && !prospects.length) {
+    return (
+      <div className="page-enter flex flex-col gap-6">
+        <Skeleton height={32} width={240} />
+        <div className="flex gap-5">
+          <div className="w-[45%] flex flex-col gap-4"><Skeleton height={200} className="rounded-[var(--radius-lg)]" /><Skeleton height={300} className="rounded-[var(--radius-lg)]" /></div>
+          <Skeleton className="flex-1 rounded-[var(--radius-lg)]" height={500} />
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+    <div className="page-enter flex flex-col gap-5">
+      <Modal open={showClearConfirm} onClose={() => setShowClearConfirm(false)} title="Clear All Prospects" size="sm" footer={
+        <>
+          <Button onClick={() => setShowClearConfirm(false)} variant="secondary">Cancel</Button>
+          <Button
+            onClick={() => {
+              setShowClearConfirm(false);
+              void deleteAllSavedProspects()
+                .catch(() => {})
+                .finally(() => setProspects([]));
+            }}
+            variant="danger"
+          >
+            <Trash2 size={14} /> Delete All
+          </Button>
+        </>
+      }>
+        <p className="text-sm text-[var(--text-secondary)]">Are you sure you want to delete all prospects? This action cannot be undone.</p>
+      </Modal>
+
       {/* Header */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <div>
-          <h1 style={{ fontSize: 24, fontWeight: 700, color: "var(--text-primary)", margin: 0 }}>
-            LinkedIn DM Agent
-          </h1>
-          <p style={{ fontSize: 13, color: "var(--text-tertiary)", margin: "4px 0 0" }}>
-            Generate personalized LinkedIn messages
-          </p>
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div className="flex flex-col gap-2 min-w-0 max-w-xl">
+          <div>
+            <h1 className="text-2xl font-bold text-[var(--text-primary)]">LinkedIn DM Agent</h1>
+            <p className="text-sm text-[var(--text-tertiary)] mt-1">Generate personalized LinkedIn messages</p>
+          </div>
+          <DemoWorkspaceHint />
         </div>
         {prospects.length > 0 && (
-          <button
-            onClick={() => { if (confirm("Delete all prospects?")) deleteAllSavedProspects().then(() => setProspects([])); }}
-            style={{ fontSize: 12, color: "var(--danger)", background: "none", border: "none", cursor: "pointer" }}
-          >
-            Clear all prospects
-          </button>
+          <Button onClick={() => setShowClearConfirm(true)} variant="ghost" size="sm" className="text-[var(--danger)]">
+            <Trash2 size={14} /> Clear all
+          </Button>
         )}
       </div>
 
-      {/* Alerts */}
-      {error && (
-        <div style={{
-          padding: "10px 14px", borderRadius: 8,
-          background: "rgba(239, 68, 68, 0.08)", border: "1px solid rgba(239, 68, 68, 0.2)",
-          color: "var(--danger)", fontSize: 13, display: "flex", justifyContent: "space-between", alignItems: "center",
-        }}>
-          {error}
-          <button onClick={() => setError(null)} style={{ background: "none", border: "none", color: "var(--danger)", cursor: "pointer", fontSize: 14 }}>x</button>
-        </div>
-      )}
-      {success && (
-        <div style={{
-          padding: "10px 14px", borderRadius: 8,
-          background: "rgba(16, 185, 129, 0.08)", border: "1px solid rgba(16, 185, 129, 0.2)",
-          color: "var(--success)", fontSize: 13,
-        }}>
-          {success}
-        </div>
+      {agentsApiUnreachableBanner && (
+        <Card hover={false} className="!p-4 bg-[var(--bg-input)] border-[var(--border-light)]">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <p className="text-sm text-[var(--text-secondary)]">
+              <span className="font-medium text-[var(--text-primary)]">Backend optional in demo.</span> The Python agents
+              service is not running — sample prospects and the rest of this page still work. For saved prospects on the
+              server and AI message generation, run{" "}
+              <code className="text-xs bg-[var(--bg-card)] px-1 rounded border border-[var(--border-light)]">
+                npm run agents:dev
+              </code>
+              .
+            </p>
+            <div className="flex flex-wrap gap-2 shrink-0">
+              <Button type="button" variant="outline" size="sm" loading={loading} onClick={() => void loadData()}>
+                Retry
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  dismissAgentsBannerThisSession();
+                  setAgentsApiUnreachableBanner(false);
+                }}
+              >
+                Dismiss for this session
+              </Button>
+            </div>
+          </div>
+        </Card>
       )}
 
       {/* Split Layout */}
-      <div style={{ display: "flex", gap: 20, minHeight: 0 }}>
-        {/* Left Panel - 40% */}
-        <div style={{ width: "40%", flexShrink: 0, display: "flex", flexDirection: "column", gap: 16, overflowY: "auto", maxHeight: "calc(100vh - 180px)" }}>
-          {/* Prospects */}
-          <div style={cardStyle}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
-              <span style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>
-                Prospects ({prospects.length})
-              </span>
-              <div style={{ display: "flex", gap: 4 }}>
-                {(["list", "add", "csv"] as const).map(m => (
-                  <button
-                    key={m}
-                    onClick={() => setInputMode(m)}
-                    style={{
-                      padding: "4px 10px", fontSize: 11, borderRadius: 6, cursor: "pointer",
-                      border: inputMode === m ? "none" : "1px solid var(--border-subtle)",
-                      background: inputMode === m ? "var(--gradient-accent)" : "var(--bg-secondary)",
-                      color: inputMode === m ? "#fff" : "var(--text-secondary)",
-                      fontWeight: 500,
-                    }}
+      <div className="flex flex-col lg:flex-row gap-5 min-h-0">
+        {/* Left Panel */}
+        <div className="lg:w-[45%] shrink-0 flex flex-col gap-4 overflow-y-auto max-h-[calc(100vh-200px)]">
+          <Card hover={false}>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <span className="text-sm font-semibold text-[var(--text-primary)]">Prospects ({prospects.length})</span>
+              <div className="flex flex-wrap items-center gap-2">
+                {isAppDemoEnabled() && inputMode === "list" && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="text-[11px] h-8"
+                    loading={loading}
+                    onClick={() => void seedDemoProspects()}
                   >
-                    {m === "list" ? "List" : m === "add" ? "Add" : "CSV"}
-                  </button>
-                ))}
+                    + {DEMO_PROSPECT_BULK_COUNT} sample prospects
+                  </Button>
+                )}
+                <Tabs tabs={[{ value: "list", label: "List" }, { value: "add", label: "Add" }, { value: "csv", label: "CSV" }]} value={inputMode} onChange={(v) => setInputMode(v as "list" | "add" | "csv")} variant="segment" />
               </div>
             </div>
-
-            {inputMode === "list" && (
-              <>
-                {prospects.length === 0 ? (
-                  <div style={{ textAlign: "center", padding: "24px 0", color: "var(--text-tertiary)", fontSize: 13 }}>
-                    No prospects yet. Add manually or upload CSV.
-                  </div>
-                ) : (
-                  <>
-                    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: 11, color: "var(--text-tertiary)", marginBottom: 8 }}>
-                      <span>{selectedIds.size} selected</span>
-                      <button
-                        onClick={() => setSelectedIds(new Set(prospects.map(p => p.id)))}
-                        style={{ background: "none", border: "none", color: "var(--accent-primary)", cursor: "pointer", fontSize: 11 }}
-                      >
-                        All
-                      </button>
-                      <button
-                        onClick={() => setSelectedIds(new Set())}
-                        style={{ background: "none", border: "none", color: "var(--text-tertiary)", cursor: "pointer", fontSize: 11 }}
-                      >
-                        None
-                      </button>
-                      <input
-                        value={filterQuery}
-                        onChange={(e) => setFilterQuery(e.target.value)}
-                        placeholder="Filter..."
-                        style={{ ...inputStyle, marginLeft: "auto", width: 120, padding: "4px 8px", fontSize: 11 }}
-                      />
-                      <select
-                        value={filterHasLinkedIn}
-                        onChange={(e) => setFilterHasLinkedIn(e.target.value as any)}
-                        style={{ ...inputStyle, width: "auto", padding: "4px 8px", fontSize: 11 }}
-                      >
-                        <option value="any">Any LinkedIn</option>
-                        <option value="yes">Has LinkedIn</option>
-                        <option value="no">No LinkedIn</option>
-                      </select>
-                    </div>
-                    <div style={{ border: "1px solid var(--border-subtle)", borderRadius: 8, maxHeight: 200, overflowY: "auto" }}>
-                      {filteredProspects.map(p => (
-                        <div
-                          key={p.id}
-                          onClick={() => toggleSelect(p.id)}
-                          style={{
-                            display: "flex", alignItems: "center", gap: 10, padding: "8px 10px",
-                            borderBottom: "1px solid var(--border-subtle)", cursor: "pointer",
-                            background: selectedIds.has(p.id) ? "var(--accent-subtle)" : "transparent",
-                            transition: "background 150ms",
-                          }}
-                        >
-                          <input type="checkbox" checked={selectedIds.has(p.id)} readOnly style={{ accentColor: "var(--accent-primary)" }} />
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ fontSize: 13, fontWeight: 500, color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</div>
-                            <div style={{ fontSize: 11, color: "var(--text-tertiary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                              {[p.title, p.company].filter(Boolean).join(" @ ")}
-                            </div>
-                          </div>
-                          {p.linkedin_url && <span style={{ fontSize: 11, color: "var(--accent-primary)" }}>LI</span>}
-                          <button
-                            onClick={(e) => { e.stopPropagation(); deleteSavedProspect(p.id).then(() => setProspects(prospects.filter(x => x.id !== p.id))); }}
-                            style={{ fontSize: 11, color: "var(--danger)", background: "none", border: "none", cursor: "pointer" }}
-                          >
-                            x
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </>
+            {inputMode === "list" && prospects.length > 0 && (
+              <ProspectList
+                prospects={prospects}
+                selectedIds={selectedIds}
+                onToggle={toggleSelect}
+                onSelectAll={() => setSelectedIds(new Set(prospects.map(p => p.id)))}
+                onSelectNone={() => setSelectedIds(new Set())}
+                onDelete={(id) => {
+                  if (isClientOnlyDemoProspectId(id)) {
+                    setProspects((prev) => prev.filter((x) => x.id !== id));
+                    return;
+                  }
+                  void deleteSavedProspect(id)
+                    .then(() => setProspects((prev) => prev.filter((x) => x.id !== id)))
+                    .catch((err: unknown) =>
+                      toast({
+                        title: "Delete failed",
+                        description: err instanceof Error ? err.message : "Unknown error",
+                        variant: "error",
+                      }),
+                    );
+                }}
+                filterField="linkedin"
+              />
             )}
-
+            {inputMode === "list" && !prospects.length && (
+              <div className="flex flex-col items-center gap-3 py-8 text-[13px] text-[var(--text-tertiary)]">
+                <span>No prospects yet. Add manually, upload CSV, or use sample prospects above.</span>
+                {isAppDemoEnabled() && (
+                  <Button type="button" variant="secondary" size="sm" loading={loading} onClick={() => void seedDemoProspects()}>
+                    Load {DEMO_PROSPECT_BULK_COUNT} sample prospects
+                  </Button>
+                )}
+              </div>
+            )}
             {inputMode === "add" && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                  <div>
-                    <label style={labelStyle}>Name *</label>
-                    <input ref={nameRef} placeholder="John Smith" style={inputStyle} />
-                  </div>
-                  <div>
-                    <label style={labelStyle}>Title</label>
-                    <input ref={titleRef} placeholder="CFO" style={inputStyle} />
-                  </div>
-                  <div>
-                    <label style={labelStyle}>Company</label>
-                    <input ref={companyRef} placeholder="Acme Corp" style={inputStyle} />
-                  </div>
-                  <div>
-                    <label style={labelStyle}>Industry</label>
-                    <input ref={industryRef} placeholder="Manufacturing" style={inputStyle} />
-                  </div>
+              <div className="flex flex-col gap-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <Input ref={nameRef} label="Name *" placeholder="John Smith" />
+                  <Input ref={titleRef} label="Title" placeholder="CFO" />
+                  <Input ref={companyRef} label="Company" placeholder="Acme Corp" />
+                  <Input ref={industryRef} label="Industry" placeholder="Manufacturing" />
                 </div>
-                <div>
-                  <label style={labelStyle}>LinkedIn URL</label>
-                  <input ref={linkedinRef} placeholder="https://linkedin.com/in/..." style={inputStyle} />
-                </div>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <Button onClick={handleAddProspect} variant="primary" size="sm">Save Prospect</Button>
+                <Input ref={linkedinRef} label="LinkedIn URL" placeholder="https://linkedin.com/in/..." />
+                <div className="flex gap-2">
+                  <Button onClick={handleAddProspect} variant="primary" size="sm">Save</Button>
                   <Button onClick={() => setInputMode("list")} variant="secondary" size="sm">Cancel</Button>
                 </div>
               </div>
             )}
-
             {inputMode === "csv" && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <input
-                  type="file"
-                  accept=".csv"
-                  onChange={async (e) => {
-                    const f = e.target.files?.[0];
-                    if (!f) return;
-                    try {
-                      const r = await uploadCSV(f);
-                      if (r.prospects?.length) {
-                        await saveProspectsBulk(r.prospects.map(p => ({ ...p, source: "csv" })));
-                        setProspects(await getSavedProspects());
-                        setSuccess(`Imported ${r.prospects.length} prospects`);
-                        setInputMode("list");
-                      }
-                    } catch (err: any) {
-                      setError(err.message);
-                    }
-                  }}
-                  style={{ fontSize: 13, color: "var(--text-secondary)" }}
-                />
-                <button
-                  onClick={async () => {
-                    const c = await getCSVTemplate();
-                    const b = new Blob([c], { type: "text/csv" });
-                    const a = document.createElement("a");
-                    a.href = URL.createObjectURL(b);
-                    a.download = "prospects-template.csv";
-                    a.click();
-                  }}
-                  style={{ fontSize: 12, color: "var(--accent-primary)", background: "none", border: "none", cursor: "pointer", textAlign: "left" }}
-                >
-                  Download CSV Template
-                </button>
-              </div>
+              <CSVUpload
+                onUpload={async (f) => {
+                  const r = await uploadCSV(f);
+                  if (r.prospects?.length) {
+                    await saveProspectsBulk(r.prospects.map(p => ({ ...p, source: "csv" })));
+                    setProspects(await getSavedProspects());
+                    toast({ title: `Imported ${r.prospects.length}`, variant: "success" });
+                    setInputMode("list");
+                  }
+                }}
+                onDownloadTemplate={async () => {
+                  const c = await getCSVTemplate();
+                  const b = new Blob([c], { type: "text/csv" });
+                  const a = document.createElement("a");
+                  a.href = URL.createObjectURL(b);
+                  a.download = "prospects-template.csv";
+                  a.click();
+                }}
+              />
             )}
-          </div>
+          </Card>
 
-          {/* Settings */}
-          <div style={cardStyle}>
-            <span style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)", display: "block", marginBottom: 12 }}>
-              Message Settings
-            </span>
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <Card hover={false}>
+            <span className="text-sm font-semibold text-[var(--text-primary)] block mb-3">Message Settings</span>
+            <div className="flex flex-col gap-3">
+              <Select label="Product" options={products.map(p => ({ value: p.key, label: p.name }))} value={selectedProduct} onChange={setSelectedProduct} />
+              <Select label="Template" options={templates.map(t => ({ value: t.key, label: t.name }))} value={selectedTemplate} onChange={setSelectedTemplate} />
+              <Select label="Stage" options={[{ value: "not_contacted", label: "Not contacted" }, { value: "follow_up", label: "Follow-up" }, { value: "reconnect", label: "Reconnection" }]} value={conversationStage} onChange={setConversationStage} />
               <div>
-                <label style={labelStyle}>Product to Pitch</label>
-                <select value={selectedProduct} onChange={e => setSelectedProduct(e.target.value)} style={inputStyle}>
-                  {products.map(p => <option key={p.key} value={p.key}>{p.name}</option>)}
-                </select>
-              </div>
-              <div>
-                <label style={labelStyle}>Message Template</label>
-                <select value={selectedTemplate} onChange={e => setSelectedTemplate(e.target.value)} style={inputStyle}>
-                  {templates.map(t => <option key={t.key} value={t.key}>{t.name}</option>)}
-                </select>
-              </div>
-              <div>
-                <label style={labelStyle}>Conversation Stage</label>
-                <select value={conversationStage} onChange={e => setConversationStage(e.target.value)} style={inputStyle}>
-                  <option value="not_contacted">Not contacted</option>
-                  <option value="follow_up">Follow-up</option>
-                  <option value="reconnect">Reconnection</option>
-                </select>
-              </div>
-              <div>
-                <label style={labelStyle}>Custom Context (optional)</label>
-                <textarea
-                  value={customContext}
-                  onChange={e => setCustomContext(e.target.value)}
-                  rows={3}
-                  placeholder="Add specific talking points, pain points to mention..."
-                  style={{ ...inputStyle, resize: "none" }}
-                />
+                <label className="text-xs font-medium text-[var(--text-primary)] block mb-1">Custom Context</label>
+                <textarea value={customContext} onChange={e => setCustomContext(e.target.value)} rows={3} placeholder="Talking points, pain points..." className="w-full bg-[var(--bg-input)] border border-transparent rounded-[var(--radius-md)] px-3 py-2 text-sm text-[var(--text-primary)] resize-none focus:outline-none focus:border-[var(--border-input-focus)] focus:ring-3 focus:ring-[var(--accent-primary-subtle)]" />
               </div>
             </div>
-            <div style={{ marginTop: 14 }}>
-              <Button
-                onClick={handleGenerate}
-                disabled={generating || selectedIds.size === 0}
-                loading={generating}
-                variant="primary"
-                size="lg"
-                style={{ width: "100%" }}
-              >
-                {generating ? "Generating..." : `Generate ${selectedIds.size} Message${selectedIds.size !== 1 ? "s" : ""}`}
-              </Button>
-            </div>
-          </div>
+            <Button onClick={handleGenerate} disabled={generating || selectedIds.size === 0} loading={generating} variant="primary" className="w-full h-12 mt-4">
+              {generating ? "Generating..." : `Generate ${selectedIds.size} Message${selectedIds.size !== 1 ? "s" : ""}`}
+            </Button>
+          </Card>
         </div>
 
-        {/* Right Panel - 60% */}
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", ...panelStyle, overflow: "hidden" }}>
-          {/* Preview Header */}
-          <div style={{
-            padding: "12px 18px", borderBottom: "1px solid var(--border-subtle)",
-            display: "flex", alignItems: "center", justifyContent: "space-between",
-            background: "var(--bg-tertiary)",
-          }}>
-            <span style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>
-              Message Preview {messages.length > 0 ? `(${messages.length})` : ""}
-            </span>
-            {messages.length > 0 && (
-              <Button onClick={copyAllMessages} variant="secondary" size="sm" ref={copyAllRef}>
-                Copy All
-              </Button>
-            )}
+        {/* Right Panel */}
+        <Card hover={false} className="flex-1 flex flex-col !p-0 overflow-hidden">
+          <div className="flex items-center justify-between px-5 py-3 border-b border-[var(--border-light)]">
+            <span className="text-sm font-semibold text-[var(--text-primary)]">Message Preview {messages.length > 0 ? `(${messages.length})` : ""}</span>
+            {messages.length > 0 && <Button onClick={copyAllMessages} variant="secondary" size="sm"><Copy size={14} /> Copy All</Button>}
           </div>
 
           {messages.length === 0 ? (
-            <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "var(--text-tertiary)" }}>
-              <div style={{ fontSize: 40, marginBottom: 12, opacity: 0.3 }}>&#128172;</div>
-              <p style={{ fontSize: 14, fontWeight: 500, margin: 0 }}>No messages generated yet</p>
-              <p style={{ fontSize: 12, margin: "4px 0 0" }}>Select prospects and click Generate</p>
+            <div className="flex-1 flex flex-col items-center justify-center text-[var(--text-tertiary)] py-16">
+              <div className="w-16 h-16 rounded-full bg-[var(--card-green-light)] flex items-center justify-center mb-4">
+                <MessageSquare size={28} className="text-[var(--card-green)]" />
+              </div>
+              <p className="text-sm font-medium">No messages generated yet</p>
+              <p className="text-xs mt-1">Select prospects and click Generate</p>
             </div>
           ) : (
-            <div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
-              {/* Message List */}
-              <div style={{ width: 200, flexShrink: 0, borderRight: "1px solid var(--border-subtle)", overflowY: "auto" }}>
+            <div className="flex-1 flex overflow-hidden">
+              <div className="w-48 shrink-0 border-r border-[var(--border-light)] overflow-y-auto">
                 {messages.map((item, i) => (
-                  <div
-                    key={i}
-                    onClick={() => setSelectedMessage(i)}
-                    style={{
-                      padding: "10px 12px", cursor: "pointer",
-                      borderBottom: "1px solid var(--border-subtle)",
-                      background: selectedMessage === i ? "var(--accent-subtle)" : "transparent",
-                      transition: "background 150ms",
-                    }}
-                  >
-                    <div style={{ fontSize: 13, fontWeight: 500, color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {item.prospect.name}
-                    </div>
-                    <div style={{ fontSize: 11, color: "var(--text-tertiary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: 2 }}>
-                      {item.prospect.company || ""}
-                    </div>
-                    <div style={{ fontSize: 10, marginTop: 4, color: charCountColor(item.message.length) }}>
-                      {item.message.length} chars
-                    </div>
+                  <div key={i} onClick={() => setSelectedMessage(i)} className={clsx("px-3 py-2.5 cursor-pointer border-b border-[var(--border-light)] transition-colors", selectedMessage === i ? "bg-[var(--accent-primary-subtle)]" : "hover:bg-[var(--bg-input)]")}>
+                    <div className="text-[13px] font-medium text-[var(--text-primary)] truncate">{item.prospect.name}</div>
+                    <div className="text-[11px] text-[var(--text-tertiary)] truncate mt-0.5">{item.prospect.company || ""}</div>
+                    <div className="text-[10px] mt-1 font-semibold" style={{ color: charCountColor(item.message.length) }}>{item.message.length} chars</div>
                   </div>
                 ))}
               </div>
 
-              {/* Message Preview */}
-              <div style={{ flex: 1, overflowY: "auto", padding: 20 }}>
+              <div className="flex-1 overflow-y-auto p-5">
                 {currentMsg ? (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                    {/* Prospect Info */}
-                    <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
-                      <span style={{ fontWeight: 600, color: "var(--text-primary)" }}>{currentMsg.prospect.name}</span>
+                  <div className="flex flex-col gap-4">
+                    <div className="text-[13px] text-[var(--text-secondary)]">
+                      <span className="font-semibold text-[var(--text-primary)]">{currentMsg.prospect.name}</span>
                       {currentMsg.prospect.company && <span> @ {currentMsg.prospect.company}</span>}
-                      {currentMsg.prospect.title && <span style={{ marginLeft: 8, color: "var(--text-tertiary)" }}>{currentMsg.prospect.title}</span>}
+                      {currentMsg.prospect.title && <span className="ml-2 text-[var(--text-tertiary)]">{currentMsg.prospect.title}</span>}
                     </div>
-
-                    {/* LinkedIn Message Bubble */}
-                    <div style={{
-                      background: "var(--bg-elevated)",
-                      borderRadius: "4px 16px 16px 16px",
-                      border: "1px solid var(--border-default)",
-                      padding: "16px 18px",
-                      fontSize: 13,
-                      lineHeight: 1.7,
-                      color: "var(--text-secondary)",
-                      whiteSpace: "pre-wrap",
-                      position: "relative",
-                    }}>
+                    <div className="bg-[var(--bg-input)] rounded-tl-sm rounded-tr-[var(--radius-lg)] rounded-br-[var(--radius-lg)] rounded-bl-[var(--radius-lg)] border border-[var(--border-light)] px-5 py-4 text-[13px] leading-relaxed text-[var(--text-secondary)] whitespace-pre-wrap">
                       {currentMsg.message}
                     </div>
-
-                    {/* Character Count Indicator */}
-                    <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                      <div style={{ flex: 1, height: 4, borderRadius: 2, background: "var(--bg-tertiary)", overflow: "hidden" }}>
-                        <div style={{
-                          width: `${Math.min(100, (currentCharCount / 300) * 100)}%`,
-                          height: "100%",
-                          borderRadius: 2,
-                          background: charCountColor(currentCharCount),
-                          transition: "width 300ms, background 300ms",
-                        }} />
+                    <div className="flex items-center gap-3">
+                      <div className="flex-1 h-1 rounded-full bg-[var(--bg-input)] overflow-hidden">
+                        <div className="h-full rounded-full transition-all duration-300" style={{ width: `${Math.min(100, (currentCharCount / 300) * 100)}%`, background: charCountColor(currentCharCount) }} />
                       </div>
-                      <span style={{ fontSize: 12, fontWeight: 600, color: charCountColor(currentCharCount), whiteSpace: "nowrap" }}>
-                        {currentCharCount} / 300
-                      </span>
+                      <span className="text-xs font-semibold whitespace-nowrap" style={{ color: charCountColor(currentCharCount) }}>{currentCharCount} / 300</span>
                     </div>
-                    {currentCharCount > 290 && (
-                      <div style={{ fontSize: 11, color: "var(--warning)", marginTop: -8 }}>
-                        {currentCharCount > 300 ? "Exceeds LinkedIn's character limit" : "Approaching LinkedIn's character limit"}
-                      </div>
-                    )}
-
-                    {/* Actions */}
-                    <div style={{ display: "flex", gap: 8 }}>
-                      <Button
-                        onClick={() => copyMessage(selectedMessage!)}
-                        variant="secondary"
-                        size="sm"
-                      >
-                        {currentMsg.copied ? "Copied" : "Copy Message"}
-                      </Button>
-                      <Button onClick={copyAllMessages} variant="ghost" size="sm">
-                        Copy All
-                      </Button>
+                    {currentCharCount > 290 && <p className="text-[11px] text-[var(--warning)] -mt-2">{currentCharCount > 300 ? "Exceeds LinkedIn's limit" : "Approaching limit"}</p>}
+                    <div className="flex gap-2">
+                      <Button onClick={() => copyMessage(selectedMessage!)} variant="secondary" size="sm"><Copy size={14} /> {currentMsg.copied ? "Copied" : "Copy"}</Button>
+                      <Button onClick={copyAllMessages} variant="ghost" size="sm">Copy All</Button>
                     </div>
                   </div>
                 ) : (
-                  <div style={{ color: "var(--text-tertiary)", fontSize: 13 }}>Select a message to preview.</div>
+                  <div className="text-[var(--text-tertiary)] text-[13px]">Select a message to preview.</div>
                 )}
               </div>
             </div>
           )}
-        </div>
+        </Card>
       </div>
     </div>
   );
