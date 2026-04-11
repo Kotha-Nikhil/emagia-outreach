@@ -1,5 +1,7 @@
 "use client";
 
+import { Mail, Link2, Target, Search, Calendar, Activity } from "lucide-react";
+
 interface ActivityEvent {
   type?: string;
   event_type?: string;
@@ -7,28 +9,28 @@ interface ActivityEvent {
   message?: string;
   timestamp?: string;
   created_at?: string;
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 interface ActivityFeedProps {
   events: ActivityEvent[];
 }
 
-const TYPE_COLORS: Record<string, { bg: string; text: string }> = {
-  email: { bg: "rgba(59, 130, 246, 0.12)", text: "var(--accent-primary)" },
-  linkedin: { bg: "rgba(99, 102, 241, 0.12)", text: "var(--info)" },
-  intent: { bg: "rgba(245, 158, 11, 0.12)", text: "var(--warning)" },
-  lead: { bg: "rgba(16, 185, 129, 0.12)", text: "var(--success)" },
-  meeting: { bg: "rgba(139, 92, 246, 0.12)", text: "#8B5CF6" },
-  campaign: { bg: "rgba(236, 72, 153, 0.12)", text: "#EC4899" },
+const TYPE_CONFIG: Record<string, { icon: React.ReactNode; bg: string; text: string }> = {
+  email: { icon: <Mail size={12} />, bg: "var(--card-coral-light)", text: "var(--card-coral)" },
+  linkedin: { icon: <Link2 size={12} />, bg: "var(--card-green-light)", text: "var(--card-green)" },
+  intent: { icon: <Target size={12} />, bg: "var(--card-amber-light)", text: "var(--card-amber)" },
+  lead: { icon: <Search size={12} />, bg: "var(--card-blue-light)", text: "var(--card-blue)" },
+  meeting: { icon: <Calendar size={12} />, bg: "var(--card-purple-light)", text: "var(--card-purple)" },
+  campaign: { icon: <Activity size={12} />, bg: "var(--card-teal-light)", text: "var(--card-teal)" },
 };
 
-function getTypeBadgeStyle(type: string): { bg: string; text: string } {
+function getTypeConfig(type: string) {
   const key = type.toLowerCase();
-  for (const [k, v] of Object.entries(TYPE_COLORS)) {
+  for (const [k, v] of Object.entries(TYPE_CONFIG)) {
     if (key.includes(k)) return v;
   }
-  return { bg: "var(--accent-subtle)", text: "var(--text-secondary)" };
+  return { icon: <Activity size={12} />, bg: "var(--bg-input)", text: "var(--text-secondary)" };
 }
 
 function formatTimestamp(ts: string): string {
@@ -52,74 +54,37 @@ function formatTimestamp(ts: string): string {
 export default function ActivityFeed({ events }: ActivityFeedProps) {
   if (!events.length) {
     return (
-      <p style={{ fontSize: 13, color: "var(--text-tertiary)", margin: 0 }}>
-        No recent activity yet.
-      </p>
+      <p className="text-[13px] text-[var(--text-tertiary)]">No recent activity yet.</p>
     );
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+    <div className="flex flex-col gap-1.5">
       {events.map((ev, idx) => {
         const eventType = ev.event_type || ev.type || "event";
         const summary = ev.summary || ev.message || "Activity recorded";
         const ts = ev.timestamp || ev.created_at || "";
-        const badge = getTypeBadgeStyle(eventType);
+        const config = getTypeConfig(eventType as string);
 
         return (
           <div
             key={idx}
-            style={{
-              display: "flex",
-              gap: 10,
-              alignItems: "flex-start",
-              padding: "10px 12px",
-              borderRadius: 8,
-              background: "var(--bg-elevated)",
-              transition: "background 0.15s",
-            }}
+            className="flex gap-2.5 items-start p-2.5 rounded-[var(--radius-sm)] hover:bg-[var(--bg-input)] transition-colors"
           >
             <span
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                padding: "3px 8px",
-                borderRadius: 10,
-                fontSize: 10,
-                fontWeight: 600,
-                textTransform: "uppercase",
-                letterSpacing: "0.04em",
-                background: badge.bg,
-                color: badge.text,
-                whiteSpace: "nowrap",
-                flexShrink: 0,
-              }}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-semibold uppercase tracking-wide whitespace-nowrap shrink-0"
+              style={{ background: config.bg, color: config.text }}
             >
-              {eventType}
+              {config.icon}
+              {eventType as string}
             </span>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div
-                style={{
-                  fontSize: 13,
-                  color: "var(--text-primary)",
-                  lineHeight: 1.4,
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {summary}
+            <div className="flex-1 min-w-0">
+              <div className="text-[13px] text-[var(--text-primary)] leading-snug truncate">
+                {summary as string}
               </div>
               {ts && (
-                <div
-                  style={{
-                    fontSize: 11,
-                    color: "var(--text-tertiary)",
-                    marginTop: 3,
-                  }}
-                >
-                  {formatTimestamp(ts)}
+                <div className="text-[11px] text-[var(--text-tertiary)] mt-0.5">
+                  {formatTimestamp(ts as string)}
                 </div>
               )}
             </div>
