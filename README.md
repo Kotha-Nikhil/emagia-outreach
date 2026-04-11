@@ -117,8 +117,8 @@ flowchart LR
 ### 1. Clone
 
 ```bash
-git clone https://github.com/Kotha-Nikhil/emagia-outreach.git
-cd emagia-outreach
+git clone https://github.com/Kotha-Nikhil/ai-outreach-agents.git
+cd ai-outreach-agents
 ```
 
 ### 2. Install dependencies
