@@ -1,51 +1,85 @@
 @import "tailwindcss";
 
 :root {
-  --bg-primary: #0A0E17;
-  --bg-secondary: #111827;
-  --bg-tertiary: #1A2236;
-  --bg-elevated: #1F2A40;
-  --border-subtle: #1E293B;
-  --border-default: #2A3654;
-  --border-focus: #3B82F6;
-  --text-primary: #F1F5F9;
-  --text-secondary: #94A3B8;
-  --text-tertiary: #64748B;
-  --accent-primary: #3B82F6;
-  --accent-hover: #2563EB;
-  --accent-subtle: rgba(59, 130, 246, 0.1);
-  --success: #10B981;
-  --warning: #F59E0B;
-  --danger: #EF4444;
-  --info: #6366F1;
-  --tier-a: #10B981;
-  --tier-b: #F59E0B;
-  --tier-c: #64748B;
-  --gradient-accent: linear-gradient(135deg, #3B82F6, #6366F1);
-  --gradient-surface: linear-gradient(180deg, #111827, #0A0E17);
-  --font-display: 'Plus Jakarta Sans', sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
+  /* ===== BASE SURFACES ===== */
+  --bg-page: #F0F2F5;
+  --bg-page-gradient: linear-gradient(180deg, #E8EDF4 0%, #F0F2F5 30%, #F7F8FA 100%);
+  --bg-sidebar: #FFFFFF;
+  --bg-card: #FFFFFF;
+  --bg-card-hover: #FAFBFC;
+  --bg-input: #F5F7FA;
+  --bg-code: #F1F3F9;
+
+  /* ===== TEXT ===== */
+  --text-primary: #1A1D26;
+  --text-secondary: #5E6278;
+  --text-tertiary: #9CA3B4;
+  --text-on-color: #FFFFFF;
+
+  /* ===== PRIMARY ACCENT — Blue ===== */
+  --accent-primary: #4F6EF7;
+  --accent-primary-hover: #3B5AE8;
+  --accent-primary-light: #EEF1FE;
+  --accent-primary-subtle: rgba(79, 110, 247, 0.08);
+
+  /* ===== STAT CARD COLORS ===== */
+  --card-blue: #4F6EF7;       --card-blue-light: #EEF1FE;
+  --card-coral: #F97066;      --card-coral-light: #FEF0EF;
+  --card-green: #2CC5A0;      --card-green-light: #E8FAF5;
+  --card-purple: #8B5CF6;     --card-purple-light: #F0EBFE;
+  --card-amber: #F5A524;      --card-amber-light: #FEF5E7;
+  --card-teal: #06B6D4;       --card-teal-light: #E5F8FB;
+
+  /* ===== STATUS ===== */
+  --success: #22C55E;          --success-light: #ECFDF5;
+  --warning: #F5A524;          --warning-light: #FEF9EC;
+  --danger: #EF4444;           --danger-light: #FEF2F2;
+  --info: #4F6EF7;             --info-light: #EEF1FE;
+
+  /* ===== SCORE TIERS ===== */
+  --tier-a: #22C55E;  --tier-a-bg: #ECFDF5;
+  --tier-b: #F5A524;  --tier-b-bg: #FEF9EC;
+  --tier-c: #9CA3B4;  --tier-c-bg: #F3F4F6;
+
+  /* ===== BORDERS & SHADOWS ===== */
+  --border-light: #E5E7EB;
+  --border-input: #D1D5DB;
+  --border-input-focus: #4F6EF7;
+
+  --shadow-sm: 0 1px 3px rgba(0,0,0,0.04), 0 1px 2px rgba(0,0,0,0.02);
+  --shadow-md: 0 4px 12px rgba(0,0,0,0.06), 0 2px 4px rgba(0,0,0,0.03);
+  --shadow-lg: 0 12px 32px rgba(0,0,0,0.08), 0 4px 8px rgba(0,0,0,0.04);
+  --shadow-xl: 0 20px 48px rgba(0,0,0,0.10), 0 8px 16px rgba(0,0,0,0.05);
+  --shadow-card: 0 2px 8px rgba(0,0,0,0.04), 0 4px 16px rgba(0,0,0,0.04);
+  --shadow-card-hover: 0 8px 24px rgba(0,0,0,0.08), 0 4px 8px rgba(0,0,0,0.04);
+
+  /* ===== RADIUS ===== */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-full: 9999px;
+
+  /* ===== TYPOGRAPHY ===== */
+  --font-primary: 'DM Sans', sans-serif;
+  --font-mono: 'Space Mono', monospace;
 }
 
 body {
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  font-family: var(--font-display);
+  background: var(--bg-page);
+  color: var(--text-secondary);
+  font-family: var(--font-primary);
 }
 
 @keyframes shimmer {
-  0% {
-    background-position: -200% 0;
-  }
-  100% {
-    background-position: 200% 0;
-  }
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
 }
 
 @keyframes fadeInUp {
   from {
     opacity: 0;
-    transform: translateY(12px);
+    transform: translateY(16px);
   }
   to {
     opacity: 1;
@@ -64,12 +98,28 @@ body {
   }
 }
 
+@keyframes scaleIn {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes pulse-dot {
+  0%, 80%, 100% { transform: scale(0); opacity: 0.5; }
+  40% { transform: scale(1); opacity: 1; }
+}
+
 .skeleton {
   background: linear-gradient(
     90deg,
-    var(--bg-tertiary) 25%,
-    var(--bg-elevated) 50%,
-    var(--bg-tertiary) 75%
+    #F0F2F5 25%,
+    #E5E7EB 50%,
+    #F0F2F5 75%
   );
   background-size: 200% 100%;
   animation: shimmer 1.5s ease-in-out infinite;
@@ -80,9 +130,39 @@ body {
 }
 
 .page-enter {
-  animation: fadeInUp 0.3s ease-out;
+  animation: fadeInUp 0.4s ease-out;
 }
+
+.page-enter > *:nth-child(1) { animation: fadeInUp 0.4s ease-out 0ms both; }
+.page-enter > *:nth-child(2) { animation: fadeInUp 0.4s ease-out 50ms both; }
+.page-enter > *:nth-child(3) { animation: fadeInUp 0.4s ease-out 100ms both; }
+.page-enter > *:nth-child(4) { animation: fadeInUp 0.4s ease-out 150ms both; }
+.page-enter > *:nth-child(5) { animation: fadeInUp 0.4s ease-out 200ms both; }
+.page-enter > *:nth-child(6) { animation: fadeInUp 0.4s ease-out 250ms both; }
 
 .text-accent {
   color: var(--accent-primary);
+}
+
+::selection {
+  background: var(--accent-primary);
+  color: white;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-light);
+  border-radius: var(--radius-full);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-tertiary);
 }

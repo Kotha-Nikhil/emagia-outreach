@@ -1,29 +1,19 @@
 import * as React from "react";
 import clsx from "clsx";
 
-type CardProps = React.HTMLAttributes<HTMLDivElement>;
+type CardProps = React.HTMLAttributes<HTMLDivElement> & {
+  hover?: boolean;
+};
 
-export function Card({ className, style, ...props }: CardProps) {
+export function Card({ className, hover = true, ...props }: CardProps) {
   return (
     <div
-      className={clsx("rounded-xl transition-all duration-200", className)}
-      style={{
-        background: "var(--bg-tertiary)",
-        border: "1px solid var(--border-subtle)",
-        borderRadius: "12px",
-        padding: "24px",
-        ...style,
-      }}
-      onMouseEnter={(e) => {
-        const el = e.currentTarget;
-        el.style.borderColor = "var(--border-default)";
-        el.style.boxShadow = "0 4px 24px rgba(0,0,0,0.3)";
-      }}
-      onMouseLeave={(e) => {
-        const el = e.currentTarget;
-        el.style.borderColor = "var(--border-subtle)";
-        el.style.boxShadow = "none";
-      }}
+      className={clsx(
+        "bg-[var(--bg-card)] rounded-[var(--radius-lg)] p-6",
+        "shadow-[var(--shadow-card)] transition-all duration-250",
+        hover && "hover:shadow-[var(--shadow-card-hover)] hover:-translate-y-0.5",
+        className,
+      )}
       {...props}
     />
   );

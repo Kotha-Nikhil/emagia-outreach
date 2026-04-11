@@ -16,10 +16,7 @@ const densityMap: Record<Density, string> = {
 
 export function Table({ className, density = "comfortable", ...props }: TableProps) {
   return (
-    <div
-      className="overflow-hidden rounded-xl"
-      style={{ border: "1px solid var(--border-subtle)", background: "var(--bg-secondary)" }}
-    >
+    <div className="overflow-hidden rounded-[var(--radius-lg)] bg-[var(--bg-card)] shadow-[var(--shadow-card)]">
       <div className="overflow-x-auto">
         <table
           className={clsx(
@@ -34,11 +31,10 @@ export function Table({ className, density = "comfortable", ...props }: TablePro
   );
 }
 
-export function TableHead({ className, style, ...props }: React.HTMLAttributes<HTMLTableSectionElement>) {
+export function TableHead({ className, ...props }: React.HTMLAttributes<HTMLTableSectionElement>) {
   return (
     <thead
-      className={clsx(className)}
-      style={{ background: "var(--bg-secondary)", color: "var(--text-secondary)", ...style }}
+      className={clsx("bg-[var(--bg-input)] text-[var(--text-secondary)]", className)}
       {...props}
     />
   );
@@ -47,27 +43,16 @@ export function TableHead({ className, style, ...props }: React.HTMLAttributes<H
 export function TableBody({ className, ...props }: React.HTMLAttributes<HTMLTableSectionElement>) {
   return (
     <tbody
-      className={clsx(className)}
-      style={{ borderTop: "1px solid var(--border-subtle)" }}
+      className={clsx("divide-y divide-[var(--border-light)]", className)}
       {...props}
     />
   );
 }
 
-export function TableRow({ className, style, ...props }: React.HTMLAttributes<HTMLTableRowElement>) {
+export function TableRow({ className, ...props }: React.HTMLAttributes<HTMLTableRowElement>) {
   return (
     <tr
-      className={clsx("transition-colors", className)}
-      style={{
-        borderBottom: "1px solid var(--border-subtle)",
-        ...style,
-      }}
-      onMouseEnter={(e) => {
-        e.currentTarget.style.background = "var(--bg-tertiary)";
-      }}
-      onMouseLeave={(e) => {
-        e.currentTarget.style.background = "";
-      }}
+      className={clsx("transition-colors hover:bg-[#F8F9FC]", className)}
       {...props}
     />
   );
@@ -76,8 +61,10 @@ export function TableRow({ className, style, ...props }: React.HTMLAttributes<HT
 export function TableHeaderCell({ className, ...props }: React.ThHTMLAttributes<HTMLTableCellElement>) {
   return (
     <th
-      className={clsx("px-4 py-3 text-left font-semibold uppercase tracking-wide text-[11px]", className)}
-      style={{ color: "var(--text-secondary)" }}
+      className={clsx(
+        "px-4 py-3 text-left font-semibold uppercase tracking-wide text-[11px] text-[var(--text-secondary)]",
+        className,
+      )}
       {...props}
     />
   );
@@ -86,8 +73,7 @@ export function TableHeaderCell({ className, ...props }: React.ThHTMLAttributes<
 export function TableCell({ className, ...props }: React.TdHTMLAttributes<HTMLTableCellElement>) {
   return (
     <td
-      className={clsx("px-4 py-3 align-middle", className)}
-      style={{ color: "var(--text-primary)" }}
+      className={clsx("px-4 py-3 align-middle text-[var(--text-primary)]", className)}
       {...props}
     />
   );

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { X } from "lucide-react";
 
 type ToastVariant = "default" | "success" | "error" | "warning" | "info";
 
@@ -19,6 +20,14 @@ type ToastContextValue = {
 
 const ToastContext = createContext<ToastContextValue | null>(null);
 
+const variantBorder: Record<ToastVariant, string> = {
+  default: "border-l-[var(--accent-primary)]",
+  success: "border-l-[var(--success)]",
+  error: "border-l-[var(--danger)]",
+  warning: "border-l-[var(--warning)]",
+  info: "border-l-[var(--info)]",
+};
+
 export function ToastProvider({ children }: { children?: React.ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
 
@@ -29,12 +38,7 @@ export function ToastProvider({ children }: { children?: React.ReactNode }) {
   const toast = useCallback(
     (t: Omit<Toast, "id">) => {
       const id = crypto.randomUUID();
-      const next: Toast = {
-        id,
-        variant: "default",
-        duration: 5000,
-        ...t,
-      };
+      const next: Toast = { id, variant: "default", duration: 5000, ...t };
       setToasts((prev) => [...prev, next]);
     },
     [],
@@ -45,18 +49,7 @@ export function ToastProvider({ children }: { children?: React.ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div
-        style={{
-          position: "fixed",
-          top: 16,
-          right: 16,
-          zIndex: 9999,
-          display: "flex",
-          flexDirection: "column",
-          gap: 8,
-          pointerEvents: "none",
-        }}
-      >
+      <div className="fixed top-4 right-4 z-[9999] flex flex-col gap-2 pointer-events-none">
         {toasts.map((t) => (
           <ToastCard key={t.id} toast={t} onClose={() => dismiss(t.id)} />
         ))}
@@ -69,34 +62,6 @@ export default function Toaster() {
   return <ToastProvider />;
 }
 
-const variantStyles: Record<ToastVariant, React.CSSProperties> = {
-  default: {
-    background: "var(--bg-elevated)",
-    borderColor: "var(--border-default)",
-    color: "var(--text-primary)",
-  },
-  success: {
-    background: "rgba(16, 185, 129, 0.15)",
-    borderColor: "var(--success)",
-    color: "var(--success)",
-  },
-  error: {
-    background: "rgba(239, 68, 68, 0.15)",
-    borderColor: "var(--danger)",
-    color: "var(--danger)",
-  },
-  warning: {
-    background: "rgba(245, 158, 11, 0.15)",
-    borderColor: "var(--warning)",
-    color: "var(--warning)",
-  },
-  info: {
-    background: "rgba(99, 102, 241, 0.15)",
-    borderColor: "var(--info)",
-    color: "var(--info)",
-  },
-};
-
 function ToastCard({ toast, onClose }: { toast: Toast; onClose: () => void }) {
   useEffect(() => {
     if (toast.duration && toast.duration > 0) {
@@ -106,48 +71,31 @@ function ToastCard({ toast, onClose }: { toast: Toast; onClose: () => void }) {
   }, [toast.duration, onClose]);
 
   const variant = toast.variant || "default";
-  const styles = variantStyles[variant];
 
   return (
     <div
-      style={{
-        minWidth: 260,
-        maxWidth: 380,
-        borderRadius: 10,
-        border: "1px solid",
-        padding: "12px 16px",
-        backdropFilter: "blur(12px)",
-        boxShadow: "0 8px 32px rgba(0, 0, 0, 0.4)",
-        pointerEvents: "auto",
-        animation: "fadeInUp 0.25s ease-out",
-        ...styles,
-      }}
+      className={`
+        min-w-[260px] max-w-[380px] rounded-[var(--radius-md)]
+        bg-[var(--bg-card)] shadow-[var(--shadow-lg)]
+        border-l-4 ${variantBorder[variant]}
+        px-4 py-3 pointer-events-auto
+        animate-[fadeInUp_0.25s_ease-out]
+      `}
     >
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 2, flex: 1, minWidth: 0 }}>
+      <div className="flex justify-between gap-3">
+        <div className="flex flex-col gap-0.5 flex-1 min-w-0">
           {toast.title && (
-            <div style={{ fontWeight: 600, fontSize: 13 }}>{toast.title}</div>
+            <div className="font-semibold text-[13px] text-[var(--text-primary)]">{toast.title}</div>
           )}
           {toast.description && (
-            <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-              {toast.description}
-            </div>
+            <div className="text-xs text-[var(--text-secondary)]">{toast.description}</div>
           )}
         </div>
         <button
           onClick={onClose}
-          style={{
-            background: "none",
-            border: "none",
-            cursor: "pointer",
-            fontSize: 14,
-            color: "var(--text-tertiary)",
-            padding: 0,
-            lineHeight: 1,
-            flexShrink: 0,
-          }}
+          className="text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors shrink-0 cursor-pointer"
         >
-          ✕
+          <X size={14} />
         </button>
       </div>
     </div>
