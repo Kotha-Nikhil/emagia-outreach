@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { DemoWorkspaceHint } from "@/components/demo/DemoWorkspaceHint";
 import { isAppDemoEnabled } from "@/lib/demo/app-demo";
 import {
   DEMO_SOCIAL_SAMPLE_COUNT,
@@ -296,7 +295,6 @@ export default function IntentSignalsAgent() {
             <h1 className="text-2xl font-bold text-[var(--text-primary)]">Intent Signals</h1>
             <p className="text-sm text-[var(--text-tertiary)] mt-1">Find prospects discussing relevant buying signals</p>
           </div>
-          <DemoWorkspaceHint />
         </div>
         {displayStats && (
           <div className="flex gap-3">

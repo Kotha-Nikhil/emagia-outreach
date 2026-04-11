@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
-import { DemoWorkspaceHint } from "@/components/demo/DemoWorkspaceHint";
 import { isAppDemoEnabled } from "@/lib/demo/app-demo";
 import {
   clearAgentsBannerDismissed,
@@ -283,7 +282,6 @@ export default function EmailAgent() {
             <h1 className="text-2xl font-bold text-[var(--text-primary)]">Email Campaign Agent</h1>
             <p className="text-sm text-[var(--text-tertiary)] mt-1">Generate and send professional B2B emails</p>
           </div>
-          <DemoWorkspaceHint />
         </div>
         {gmailConnected ? (
           <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-full bg-[var(--success-light)] text-[var(--success)] text-sm font-medium">

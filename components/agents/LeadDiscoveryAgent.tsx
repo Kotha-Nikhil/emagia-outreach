@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect, useMemo, useCallback } from "react";
-import { DemoWorkspaceHint } from "@/components/demo/DemoWorkspaceHint";
 import { isAppDemoEnabled } from "@/lib/demo/app-demo";
 import {
   demoLeadGenStatsFallback,
@@ -79,7 +78,6 @@ export default function LeadDiscoveryAgent() {
             <h1 className="text-2xl font-bold text-[var(--text-primary)]">Lead Discovery</h1>
             <p className="text-sm text-[var(--text-tertiary)] mt-1">Find companies and finance decision-makers</p>
           </div>
-          <DemoWorkspaceHint />
         </div>
         {displayStats && (
           <div className="flex gap-3">

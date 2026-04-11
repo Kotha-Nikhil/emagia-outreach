@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
-import { DemoWorkspaceHint } from "@/components/demo/DemoWorkspaceHint";
 import { isAppDemoEnabled } from "@/lib/demo/app-demo";
 import {
   clearAgentsBannerDismissed,
@@ -277,7 +276,6 @@ export default function LinkedInAgent() {
             <h1 className="text-2xl font-bold text-[var(--text-primary)]">LinkedIn DM Agent</h1>
             <p className="text-sm text-[var(--text-tertiary)] mt-1">Generate personalized LinkedIn messages</p>
           </div>
-          <DemoWorkspaceHint />
         </div>
         {prospects.length > 0 && (
           <Button onClick={() => setShowClearConfirm(true)} variant="ghost" size="sm" className="text-[var(--danger)]">

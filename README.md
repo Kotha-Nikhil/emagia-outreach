@@ -199,7 +199,7 @@ Or open [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) for the FastAPI
 ├── components/
 │   ├── agents/                 # Agent page components + shared (CSVUpload, ProspectList)
 │   ├── dashboard/              # DashboardContent, ActivityFeed
-│   ├── demo/                   # DemoWorkspaceHint
+│   ├── demo/                   # Demo mode helpers
 │   ├── layout/                 # AppShell, AppShellClient, SidebarToggle
 │   ├── meetings/               # MeetingsHub, ScheduleTable, Live/Completed panels
 │   ├── settings/               # Products, Templates, Knowledge, ModelConfig managers

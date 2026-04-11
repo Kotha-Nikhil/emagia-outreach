@@ -3,7 +3,6 @@
 import { useEffect, useState, useRef, useMemo } from "react";
 import Link from "next/link";
 import { getDashboardStats, getDashboardActivity } from "@/lib/api/agents";
-import { DemoWorkspaceHint } from "@/components/demo/DemoWorkspaceHint";
 import { isAppDemoEnabled } from "@/lib/demo/app-demo";
 import { mergeDashboardStats, withDemoActivity } from "@/lib/demo/workspace-samples";
 import ActivityFeed from "@/components/dashboard/ActivityFeed";
@@ -144,7 +143,6 @@ export function DashboardContent() {
           Welcome back
         </h1>
         <p className="text-sm text-[var(--text-secondary)] mt-1">{today}</p>
-        <DemoWorkspaceHint className="mt-3 max-w-2xl" />
       </div>
 
       {/* Stat Cards */}
